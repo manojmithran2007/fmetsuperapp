@@ -14,6 +14,9 @@
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/pages.css">
+  <meta name="theme-color" content="#cc112b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
 </head>
 <body>
   <!-- Header Navigation -->
@@ -76,16 +79,20 @@
       <div class="card" style="margin-bottom: var(--spacing-6); border-left: 4px solid var(--color-primary-600);">
         <div class="dashboard-title-row">
           <div>
-            <div class="flex items-center gap-2" style="margin-bottom: var(--spacing-2);">
+            <div class="flex items-center gap-2 flex-wrap" style="margin-bottom: var(--spacing-2);">
               <span class="badge badge-primary">Staff Operations</span>
-              <span class="badge badge-neutral" id="today-date-badge">Today: September 17, 2026</span>
+              <span class="badge badge-neutral" id="today-date-badge">Today</span>
             </div>
             <h1 style="font-size: var(--font-size-2xl);">Welcome, <span id="welcome-staff-name">Staff Incharge</span></h1>
             <p style="color: var(--color-text-muted); font-size: var(--font-size-sm); margin-top: var(--spacing-1);">
-              Manage your daily college transit route, record student attendance registers, and track non-seated passengers.
+              Select Morning or Evening trip, claim your bus, and record attendance or standing passengers.
             </p>
           </div>
-          <div>
+          <div class="flex items-center gap-3 flex-wrap">
+            <div class="flex gap-2" role="group" aria-label="Trip Session Selector">
+              <button type="button" id="trip-btn-morning" class="btn btn-primary btn-sm" data-trip-type="morning">☀️ Morning Trip</button>
+              <button type="button" id="trip-btn-evening" class="btn btn-outline btn-sm" data-trip-type="evening">🌙 Evening Trip</button>
+            </div>
             <span id="active-duty-status-pill" class="badge badge-neutral" style="font-size: var(--font-size-sm); padding: var(--spacing-2) var(--spacing-4);">
               Checking Duty Status...
             </span>
@@ -99,8 +106,8 @@
           <div class="flex items-center justify-between flex-wrap gap-4" style="margin-bottom: var(--spacing-4); border-bottom: 1px solid var(--color-neutral-200); padding-bottom: var(--spacing-4);">
             <div>
               <span class="badge badge-success" style="margin-bottom: var(--spacing-1);">Currently On Duty</span>
-              <h2 id="active-bus-title" style="font-size: var(--font-size-2xl); color: var(--color-primary-800);">Bus TN-57-1234</h2>
-              <p id="active-bus-route" style="color: var(--color-text-muted); font-size: var(--font-size-sm);">Route: Madurai &rarr; College Campus</p>
+              <h2 id="active-bus-title" style="font-size: var(--font-size-2xl); color: var(--color-primary-800);">—</h2>
+              <p id="active-bus-route" style="color: var(--color-text-muted); font-size: var(--font-size-sm);">Route: —</p>
             </div>
             <div class="flex items-center gap-3">
               <a href="staff-bus.html" class="btn btn-primary">
@@ -127,7 +134,7 @@
               <div class="duty-stat-title">Present Today</div>
             </div>
             <div class="duty-stat-box">
-              <div class="duty-stat-num" id="stat-absent" style="color: var(--color-danger);">0</div>
+              <div class="duty-stat-num" id="stat-absent" style="color: var(--color-error);">0</div>
               <div class="duty-stat-title">Absent Today</div>
             </div>
             <div class="duty-stat-box">
@@ -242,5 +249,6 @@
   <script src="js/guards.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/pages/staff-dashboard.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@
  */
 
 const { supabaseAdmin, isConfigured } = require('../config/supabase');
+const { scopeToCollege } = require('../utils/tenant');
 
 /**
  * Log an administrative audit event.
@@ -41,11 +42,14 @@ async function handleGetAuditLogs(req, res, next) {
 
     const limit = Math.min(parseInt(req.query.limit, 10) || 25, 100);
 
-    const { data: logs, error: logErr } = await supabaseAdmin
-      .from('audit_logs')
-      .select('id, action, performed_by_name, entity_type, entity_id, details, created_at')
-      .order('created_at', { ascending: false })
-      .limit(limit);
+    const { data: logs, error: logErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('audit_logs')
+        .select('id, action, performed_by_name, entity_type, entity_id, details, created_at')
+        .order('created_at', { ascending: false })
+        .limit(limit),
+      req.collegeId
+    );
 
     if (logErr) {
       const err = new Error('Failed to fetch audit logs: ' + logErr.message);

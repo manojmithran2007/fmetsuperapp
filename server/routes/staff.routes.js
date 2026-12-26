@@ -8,11 +8,12 @@ const express = require('express');
 const router = express.Router();
 
 const { requireAuth } = require('../middleware/auth.middleware');
-const { requireApprovedStaff } = require('../middleware/role.middleware');
+const { requireApprovedStaff, requireTenant } = require('../middleware/role.middleware');
 
 const {
   handleGetAvailableBuses,
   handleClaimBus,
+  handleReleaseBus,
   handleGetActiveBus,
   handleCompleteBusDuty,
   handleGetBusStudents,
@@ -37,13 +38,15 @@ const {
   handleGetHistoricalDetail
 } = require('../controllers/staff-history.controller');
 
-// Enforce authentication and approved staff role on all /api/staff routes
+// Enforce authentication, approved staff role, and tenant scoping on all /api/staff routes
 router.use(requireAuth);
 router.use(requireApprovedStaff);
+router.use(requireTenant);
 
 // ── 1. Bus Management & Duty Claiming ─────────────────────────────────────────
 router.get('/buses/available', handleGetAvailableBuses);
 router.post('/buses/claim', handleClaimBus);
+router.post('/buses/release', handleReleaseBus);
 router.get('/buses/active', handleGetActiveBus);
 router.post('/buses/complete-duty', handleCompleteBusDuty);
 router.get('/buses/students', handleGetBusStudents);

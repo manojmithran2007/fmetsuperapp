@@ -4,9 +4,12 @@
  */
 
 const { supabaseAdmin, isConfigured } = require('../config/supabase');
+const { isValidUuid, isValidDateString, getLocalTodayDate, normalizeTripType } = require('../utils/validation');
+const { verifyStaffBusOwnership } = require('../utils/staff-ownership');
+const { scopeToCollege, attachCollegeId } = require('../utils/tenant');
 
 function getTodayDateString() {
-  return new Date().toISOString().split('T')[0];
+  return getLocalTodayDate();
 }
 
 // ---------------------------------------------------------------------------
@@ -21,9 +24,24 @@ async function handleGetTodayAttendance(req, res, next) {
 
     const { busId } = req.query;
     const date = req.query.date || getTodayDateString();
+    const tripType = normalizeTripType(req.query.tripType, 'morning');
 
-    if (!busId) {
-      return res.status(400).json({ success: false, error: 'Bus ID is required.' });
+    if (!busId || !isValidUuid(busId)) {
+      return res.status(400).json({ success: false, error: 'A valid Bus ID is required.' });
+    }
+    if (!isValidDateString(date)) {
+      return res.status(400).json({ success: false, error: 'Invalid date format. Use YYYY-MM-DD.' });
+    }
+    if (!tripType) {
+      return res.status(400).json({ success: false, error: 'Invalid tripType. Allowed values: morning, evening.' });
+    }
+
+    const duty = await verifyStaffBusOwnership(req.profile.id, busId, date, tripType, req.collegeId);
+    if (!duty) {
+      return res.status(403).json({
+        success: false,
+        error: `Access denied. You are not assigned to this bus for the ${tripType} trip on ${date}.`
+      });
     }
 
     // 1. Fetch all active students assigned to this bus
@@ -40,12 +58,16 @@ async function handleGetTodayAttendance(req, res, next) {
       throw err;
     }
 
-    // 2. Fetch existing attendance records for this date and bus
-    const { data: attendanceRows, error: attErr } = await supabaseAdmin
-      .from('daily_attendance')
-      .select('id, student_id, status, updated_at, recorded_by, staff_profiles(full_name)')
-      .eq('bus_id', busId)
-      .eq('attendance_date', date);
+    // 2. Fetch existing attendance records for this date, bus, and tripType
+    const { data: attendanceRows, error: attErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('daily_attendance')
+        .select('id, student_id, status, trip_type, updated_at, recorded_by, staff_profiles(full_name)')
+        .eq('bus_id', busId)
+        .eq('attendance_date', date)
+        .eq('trip_type', tripType),
+      req.collegeId
+    );
 
     if (attErr) {
       const err = new Error('Failed to fetch attendance records: ' + attErr.message);
@@ -87,6 +109,7 @@ async function handleGetTodayAttendance(req, res, next) {
     res.json({
       success: true,
       date,
+      tripType,
       busId,
       students: studentList,
       stats: {
@@ -112,22 +135,39 @@ async function handleSaveAttendance(req, res, next) {
       return res.status(503).json({ success: false, error: 'Backend not configured.' });
     }
 
-    const { busId, assignmentId, records, date } = req.body;
+    const { busId, assignmentId, records, date, tripType: rawTripType } = req.body;
 
-    if (!busId) {
-      return res.status(400).json({ success: false, error: 'Bus ID is required.' });
+    if (!busId || !isValidUuid(busId)) {
+      return res.status(400).json({ success: false, error: 'A valid Bus ID is required.' });
     }
     if (!Array.isArray(records) || records.length === 0) {
       return res.status(400).json({ success: false, error: 'Records array is required.' });
     }
 
     const attendanceDate = date || getTodayDateString();
+    if (!isValidDateString(attendanceDate)) {
+      return res.status(400).json({ success: false, error: 'Invalid date format. Use YYYY-MM-DD.' });
+    }
+    const tripType = normalizeTripType(rawTripType, 'morning');
+    if (!tripType) {
+      return res.status(400).json({ success: false, error: 'Invalid tripType. Allowed values: morning, evening.' });
+    }
     const staffId = req.profile.id;
+
+    // Verify staff owns the bus duty on this date & trip
+    const duty = await verifyStaffBusOwnership(staffId, busId, attendanceDate, tripType, req.collegeId);
+    if (!duty) {
+      return res.status(403).json({
+        success: false,
+        error: `Access denied. You can only record ${tripType} attendance for a bus assigned to you on this date.`
+      });
+    }
+    const verifiedAssignmentId = duty.id;
 
     // Validate records
     const validRows = [];
     for (const r of records) {
-      if (!r.studentId) continue;
+      if (!r.studentId || !isValidUuid(r.studentId)) continue;
       const status = (r.status || '').toLowerCase().trim();
       if (status !== 'present' && status !== 'absent') {
         return res.status(400).json({
@@ -136,33 +176,85 @@ async function handleSaveAttendance(req, res, next) {
         });
       }
 
-      validRows.push({
+      validRows.push(attachCollegeId({
         attendance_date: attendanceDate,
         bus_id: busId,
         student_id: r.studentId,
-        daily_assignment_id: assignmentId || null,
+        daily_assignment_id: verifiedAssignmentId,
+        trip_type: tripType,
         status,
         recorded_by: staffId,
         updated_at: new Date().toISOString()
-      });
+      }, req.collegeId));
     }
 
     if (validRows.length === 0) {
       return res.status(400).json({ success: false, error: 'No valid attendance rows provided.' });
     }
 
-    // Upsert into daily_attendance on conflict (attendance_date, student_id)
-    const { data: savedRows, error: upsertErr } = await supabaseAdmin
-      .from('daily_attendance')
-      .upsert(validRows, {
-        onConflict: 'attendance_date,student_id'
-      })
-      .select('id, student_id, status');
+    // Safe trip-aware upsert compatible with partial unique indexes (WHERE trip_type IS NOT NULL):
+    // Fetch existing rows for this date + tripType + studentIds, then update existing & insert new.
+    const studentIds = validRows.map(r => r.student_id);
+    const { data: existingRows } = await scopeToCollege(
+      supabaseAdmin
+        .from('daily_attendance')
+        .select('id, student_id')
+        .eq('attendance_date', attendanceDate)
+        .eq('trip_type', tripType)
+        .in('student_id', studentIds),
+      req.collegeId
+    );
 
-    if (upsertErr) {
-      const err = new Error('Failed to save attendance: ' + upsertErr.message);
-      err.status = 500;
-      throw err;
+    const existingByStudent = new Map((existingRows || []).map(row => [row.student_id, row.id]));
+    const toInsert = [];
+    const toUpdate = [];
+
+    for (const row of validRows) {
+      const existingId = existingByStudent.get(row.student_id);
+      if (existingId) {
+        toUpdate.push({ id: existingId, row });
+      } else {
+        toInsert.push(row);
+      }
+    }
+
+    if (toInsert.length > 0) {
+      const { error: insertErr } = await supabaseAdmin
+        .from('daily_attendance')
+        .insert(toInsert);
+      if (insertErr) {
+        if (insertErr.code === '23505') {
+          return res.status(409).json({ success: false, error: `Duplicate ${tripType} attendance record detected.` });
+        }
+        const err = new Error('Failed to save attendance: ' + insertErr.message);
+        err.status = 500;
+        throw err;
+      }
+    }
+
+    if (toUpdate.length > 0) {
+      await Promise.all(
+        toUpdate.map(async ({ id, row }) => {
+          const { error: upErr } = await scopeToCollege(
+            supabaseAdmin
+              .from('daily_attendance')
+              .update({
+                bus_id: row.bus_id,
+                daily_assignment_id: row.daily_assignment_id,
+                status: row.status,
+                recorded_by: row.recorded_by,
+                updated_at: row.updated_at
+              })
+              .eq('id', id),
+            req.collegeId
+          );
+          if (upErr) {
+            const err = new Error('Failed to update attendance: ' + upErr.message);
+            err.status = 500;
+            throw err;
+          }
+        })
+      );
     }
 
     let present = 0;
@@ -174,7 +266,8 @@ async function handleSaveAttendance(req, res, next) {
 
     res.json({
       success: true,
-      message: `Attendance saved successfully for ${validRows.length} students (${present} present, ${absent} absent).`,
+      tripType,
+      message: `${tripType.charAt(0).toUpperCase() + tripType.slice(1)} attendance saved for ${validRows.length} students (${present} present, ${absent} absent).`,
       savedCount: validRows.length,
       stats: {
         total: validRows.length,

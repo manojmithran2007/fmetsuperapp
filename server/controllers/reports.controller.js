@@ -5,9 +5,11 @@
  */
 
 const { supabaseAdmin, isConfigured } = require('../config/supabase');
+const { getLocalTodayDate, sanitizeCsvCell } = require('../utils/validation');
+const { scopeToCollege } = require('../utils/tenant');
 
 function getTodayDateString() {
-  return new Date().toISOString().split('T')[0];
+  return getLocalTodayDate();
 }
 
 // ---------------------------------------------------------------------------
@@ -20,39 +22,45 @@ async function handleGetDailyReports(req, res, next) {
       return res.status(503).json({ success: false, error: 'Backend not configured.' });
     }
 
-    const { from, to, busId, staffId } = req.query;
+    const { from, to, busId, staffId, tripType } = req.query;
     const startDate = from || getTodayDateString();
     const endDate = to || startDate;
 
-    let query = supabaseAdmin
-      .from('daily_bus_assignments')
-      .select(`
-        id,
-        assignment_date,
-        start_time,
-        completed_at,
-        status,
-        bus_id,
-        staff_id,
-        buses (
+    let query = scopeToCollege(
+      supabaseAdmin
+        .from('daily_bus_assignments')
+        .select(`
           id,
-          bus_number,
-          route_name,
-          seating_capacity
-        ),
-        staff_profiles (
-          id,
-          full_name,
-          email
-        )
-      `)
-      .gte('assignment_date', startDate)
-      .lte('assignment_date', endDate)
-      .order('assignment_date', { ascending: false })
-      .order('start_time', { ascending: false });
+          assignment_date,
+          trip_type,
+          start_time,
+          completed_at,
+          status,
+          bus_id,
+          staff_id,
+          buses (
+            id,
+            bus_number,
+            route_name,
+            seating_capacity
+          ),
+          staff_profiles (
+            id,
+            full_name,
+            email
+          )
+        `)
+        .gte('assignment_date', startDate)
+        .lte('assignment_date', endDate)
+        .order('assignment_date', { ascending: false })
+        .order('start_time', { ascending: false }),
+      req.collegeId
+    );
 
     if (busId) query = query.eq('bus_id', busId);
     if (staffId) query = query.eq('staff_id', staffId);
+    if (tripType === 'morning' || tripType === 'evening') query = query.eq('trip_type', tripType);
+    else if (tripType === 'legacy') query = query.is('trip_type', null);
 
     const { data: duties, error: dutyErr } = await query;
     if (dutyErr) {
@@ -61,75 +69,101 @@ async function handleGetDailyReports(req, res, next) {
       throw err;
     }
 
-    // Enhance each duty with attendance & standing aggregates
-    let totalDuties = (duties || []).length;
+    // Batch-fetch student counts, attendance, and standing logs in 3 queries (eliminates N+1)
+    const dutyRows = duties || [];
+    const busIds = [...new Set(dutyRows.map(d => d.bus_id).filter(Boolean))];
+
+    const assignedCountMap = {};
+    const attCountMap = {};
+    const standingCountMap = {};
+
+    if (busIds.length > 0) {
+      const [studentsRes, attRes, standingRes] = await Promise.all([
+        scopeToCollege(
+          supabaseAdmin
+            .from('students')
+            .select('bus_id')
+            .in('bus_id', busIds)
+            .eq('is_active', true),
+          req.collegeId
+        ),
+        scopeToCollege(
+          supabaseAdmin
+            .from('daily_attendance')
+            .select('bus_id, attendance_date, trip_type, status')
+            .in('bus_id', busIds)
+            .gte('attendance_date', startDate)
+            .lte('attendance_date', endDate),
+          req.collegeId
+        ),
+        scopeToCollege(
+          supabaseAdmin
+            .from('daily_standing_log')
+            .select('bus_id, log_date, trip_type')
+            .in('bus_id', busIds)
+            .gte('log_date', startDate)
+            .lte('log_date', endDate),
+          req.collegeId
+        )
+      ]);
+
+      for (const s of studentsRes.data || []) {
+        assignedCountMap[s.bus_id] = (assignedCountMap[s.bus_id] || 0) + 1;
+      }
+
+      for (const a of attRes.data || []) {
+        const key = `${a.bus_id}|${a.attendance_date}|${a.trip_type || 'legacy'}`;
+        if (!attCountMap[key]) attCountMap[key] = { present: 0, absent: 0 };
+        if (a.status === 'present') attCountMap[key].present++;
+        else if (a.status === 'absent') attCountMap[key].absent++;
+      }
+
+      for (const st of standingRes.data || []) {
+        const key = `${st.bus_id}|${st.log_date}|${st.trip_type || 'legacy'}`;
+        standingCountMap[key] = (standingCountMap[key] || 0) + 1;
+      }
+    }
+
+    let totalDuties = dutyRows.length;
     let totalPresent = 0;
     let totalAbsent = 0;
     let totalStanding = 0;
 
-    const reportRows = await Promise.all(
-      (duties || []).map(async d => {
-        const bId = d.bus_id;
-        const dDate = d.assignment_date;
+    const reportRows = dutyRows.map(d => {
+      const bId = d.bus_id;
+      const dDate = d.assignment_date;
+      const tripKey = d.trip_type || 'legacy';
+      const key = `${bId}|${dDate}|${tripKey}`;
+      const assignedCount = assignedCountMap[bId] || 0;
+      const att = attCountMap[key] || { present: 0, absent: 0 };
+      const standing = standingCountMap[key] || 0;
+      const travelling = att.present + standing;
 
-        // Count assigned students on this bus
-        const { count: assignedCount } = await supabaseAdmin
-          .from('students')
-          .select('*', { count: 'exact', head: true })
-          .eq('bus_id', bId)
-          .eq('is_active', true);
+      totalPresent += att.present;
+      totalAbsent += att.absent;
+      totalStanding += standing;
 
-        // Fetch attendance for this bus and date
-        const { data: attList } = await supabaseAdmin
-          .from('daily_attendance')
-          .select('status')
-          .eq('bus_id', bId)
-          .eq('attendance_date', dDate);
-
-        let present = 0;
-        let absent = 0;
-        if (attList) {
-          for (const a of attList) {
-            if (a.status === 'present') present++;
-            else if (a.status === 'absent') absent++;
-          }
-        }
-
-        // Fetch standing count for this bus and date
-        const { count: standingCount } = await supabaseAdmin
-          .from('daily_standing_log')
-          .select('*', { count: 'exact', head: true })
-          .eq('bus_id', bId)
-          .eq('log_date', dDate);
-
-        const standing = standingCount || 0;
-        const travelling = present + standing;
-
-        totalPresent += present;
-        totalAbsent += absent;
-        totalStanding += standing;
-
-        return {
-          id: d.id,
-          date: d.assignment_date,
-          busId: bId,
-          busNumber: d.buses?.bus_number || 'N/A',
-          routeName: d.buses?.route_name || 'N/A',
-          seatingCapacity: d.buses?.seating_capacity || 0,
-          staffId: d.staff_id,
-          staffName: d.staff_profiles?.full_name || 'N/A',
-          staffEmail: d.staff_profiles?.email || 'N/A',
-          startTime: d.start_time,
-          completedAt: d.completed_at,
-          status: d.status,
-          assignedStudents: assignedCount || 0,
-          present,
-          absent,
-          standing,
-          totalTravelling: travelling
-        };
-      })
-    );
+      return {
+        id: d.id,
+        date: dDate,
+        tripType: tripKey,
+        busId: bId,
+        busNumber: d.buses?.bus_number || 'N/A',
+        routeName: d.buses?.route_name || 'N/A',
+        seatingCapacity: d.buses?.seating_capacity || 0,
+        staffId: d.staff_id,
+        staffName: d.staff_profiles?.full_name || 'N/A',
+        staffEmail: d.staff_profiles?.email || 'N/A',
+        startTime: d.start_time,
+        completedAt: d.completed_at,
+        status: d.status,
+        assignedStudents: assignedCount,
+        present: att.present,
+        absent: att.absent,
+        standing,
+        totalTravelling: travelling
+      };
+    });
 
     res.json({
       success: true,
@@ -163,11 +197,14 @@ async function handleGetBusReports(req, res, next) {
     const startDate = from || getTodayDateString();
     const endDate = to || startDate;
 
-    // Fetch buses
-    let busQuery = supabaseAdmin
-      .from('buses')
-      .select('id, bus_number, route_name, seating_capacity, is_active')
-      .order('bus_number', { ascending: true });
+    // Fetch buses (scoped to college)
+    let busQuery = scopeToCollege(
+      supabaseAdmin
+        .from('buses')
+        .select('id, bus_number, route_name, seating_capacity, is_active')
+        .order('bus_number', { ascending: true }),
+      req.collegeId
+    );
 
     if (busId) busQuery = busQuery.eq('id', busId);
 
@@ -178,12 +215,15 @@ async function handleGetBusReports(req, res, next) {
       throw err;
     }
 
-    // Fetch assigned students per bus
-    const { data: students } = await supabaseAdmin
-      .from('students')
-      .select('bus_id')
-      .eq('is_active', true)
-      .not('bus_id', 'is', null);
+    // Fetch assigned students per bus (scoped to college)
+    const { data: students } = await scopeToCollege(
+      supabaseAdmin
+        .from('students')
+        .select('bus_id')
+        .eq('is_active', true)
+        .not('bus_id', 'is', null),
+      req.collegeId
+    );
 
     const studentCountMap = {};
     if (students) {
@@ -192,12 +232,15 @@ async function handleGetBusReports(req, res, next) {
       }
     }
 
-    // Fetch attendance within range
-    const { data: attList } = await supabaseAdmin
-      .from('daily_attendance')
-      .select('bus_id, status')
-      .gte('attendance_date', startDate)
-      .lte('attendance_date', endDate);
+    // Fetch attendance within range (scoped to college)
+    const { data: attList } = await scopeToCollege(
+      supabaseAdmin
+        .from('daily_attendance')
+        .select('bus_id, status')
+        .gte('attendance_date', startDate)
+        .lte('attendance_date', endDate),
+      req.collegeId
+    );
 
     const attMap = {};
     if (attList) {
@@ -208,12 +251,15 @@ async function handleGetBusReports(req, res, next) {
       }
     }
 
-    // Fetch standing within range
-    const { data: standingList } = await supabaseAdmin
-      .from('daily_standing_log')
-      .select('bus_id')
-      .gte('log_date', startDate)
-      .lte('log_date', endDate);
+    // Fetch standing within range (scoped to college)
+    const { data: standingList } = await scopeToCollege(
+      supabaseAdmin
+        .from('daily_standing_log')
+        .select('bus_id')
+        .gte('log_date', startDate)
+        .lte('log_date', endDate),
+      req.collegeId
+    );
 
     const standingMap = {};
     if (standingList) {
@@ -268,10 +314,13 @@ async function handleGetStaffReports(req, res, next) {
     const startDate = from || '2000-01-01';
     const endDate = to || getTodayDateString();
 
-    let staffQuery = supabaseAdmin
-      .from('staff_profiles')
-      .select('id, full_name, email, approval_status, is_active')
-      .order('full_name', { ascending: true });
+    let staffQuery = scopeToCollege(
+      supabaseAdmin
+        .from('staff_profiles')
+        .select('id, full_name, email, approval_status, is_active')
+        .order('full_name', { ascending: true }),
+      req.collegeId
+    );
 
     if (staffId) staffQuery = staffQuery.eq('id', staffId);
 
@@ -282,26 +331,35 @@ async function handleGetStaffReports(req, res, next) {
       throw err;
     }
 
-    // Fetch all assignments within range
-    const { data: duties } = await supabaseAdmin
-      .from('daily_bus_assignments')
-      .select('id, staff_id, bus_id, assignment_date, status, buses(bus_number)')
-      .gte('assignment_date', startDate)
-      .lte('assignment_date', endDate);
+    // Fetch all assignments within range (scoped to college)
+    const { data: duties } = await scopeToCollege(
+      supabaseAdmin
+        .from('daily_bus_assignments')
+        .select('id, staff_id, bus_id, assignment_date, status, buses(bus_number)')
+        .gte('assignment_date', startDate)
+        .lte('assignment_date', endDate),
+      req.collegeId
+    );
 
-    // Fetch attendance marked by staff
-    const { data: attList } = await supabaseAdmin
-      .from('daily_attendance')
-      .select('recorded_by, status')
-      .gte('attendance_date', startDate)
-      .lte('attendance_date', endDate);
+    // Fetch attendance marked by staff (scoped to college)
+    const { data: attList } = await scopeToCollege(
+      supabaseAdmin
+        .from('daily_attendance')
+        .select('recorded_by, status')
+        .gte('attendance_date', startDate)
+        .lte('attendance_date', endDate),
+      req.collegeId
+    );
 
-    // Fetch standing recorded by staff
-    const { data: standingList } = await supabaseAdmin
-      .from('daily_standing_log')
-      .select('recorded_by')
-      .gte('log_date', startDate)
-      .lte('log_date', endDate);
+    // Fetch standing recorded by staff (scoped to college)
+    const { data: standingList } = await scopeToCollege(
+      supabaseAdmin
+        .from('daily_standing_log')
+        .select('recorded_by')
+        .gte('log_date', startDate)
+        .lte('log_date', endDate),
+      req.collegeId
+    );
 
     const dutyMap = {};
     if (duties) {
@@ -366,42 +424,50 @@ async function handleGetAttendanceReports(req, res, next) {
       return res.status(503).json({ success: false, error: 'Backend not configured.' });
     }
 
-    const { from, to, busId, status, search, limit = 100 } = req.query;
+    const { from, to, busId, status, search, tripType, limit = 100 } = req.query;
     const startDate = from || getTodayDateString();
     const endDate = to || startDate;
 
-    let query = supabaseAdmin
-      .from('daily_attendance')
-      .select(`
-        id,
-        attendance_date,
-        status,
-        updated_at,
-        buses (
+    const maxRows = search && search.trim() ? 2000 : Math.min(Math.max(parseInt(limit, 10) || 100, 1), 1000);
+
+    let query = scopeToCollege(
+      supabaseAdmin
+        .from('daily_attendance')
+        .select(`
           id,
-          bus_number,
-          route_name
-        ),
-        students (
-          id,
-          full_name,
-          roll_number,
-          seat_number
-        ),
-        staff_profiles (
-          id,
-          full_name
-        )
-      `)
-      .gte('attendance_date', startDate)
-      .lte('attendance_date', endDate)
-      .order('attendance_date', { ascending: false })
-      .limit(parseInt(limit, 10));
+          attendance_date,
+          trip_type,
+          status,
+          updated_at,
+          buses (
+            id,
+            bus_number,
+            route_name
+          ),
+          students (
+            id,
+            full_name,
+            roll_number,
+            seat_number
+          ),
+          staff_profiles (
+            id,
+            full_name
+          )
+        `)
+        .gte('attendance_date', startDate)
+        .lte('attendance_date', endDate)
+        .order('attendance_date', { ascending: false })
+        .limit(maxRows),
+      req.collegeId
+    );
 
     if (busId) query = query.eq('bus_id', busId);
     if (status && (status === 'present' || status === 'absent')) {
       query = query.eq('status', status);
     }
+    if (tripType === 'morning' || tripType === 'evening') query = query.eq('trip_type', tripType);
+    else if (tripType === 'legacy') query = query.is('trip_type', null);
 
     const { data: rows, error: attErr } = await query;
     if (attErr) {
@@ -413,6 +479,7 @@ async function handleGetAttendanceReports(req, res, next) {
     let filtered = (rows || []).map(r => ({
       id: r.id,
       date: r.attendance_date,
+      tripType: r.trip_type || 'legacy',
       busNumber: r.buses?.bus_number || 'N/A',
       routeName: r.buses?.route_name || 'N/A',
       studentName: r.students?.full_name || 'Unknown',
@@ -459,42 +526,50 @@ async function handleGetStandingReports(req, res, next) {
       return res.status(503).json({ success: false, error: 'Backend not configured.' });
     }
 
-    const { from, to, busId, reason, search, limit = 100 } = req.query;
+    const { from, to, busId, reason, search, tripType, limit = 100 } = req.query;
     const startDate = from || getTodayDateString();
     const endDate = to || startDate;
 
-    let query = supabaseAdmin
-      .from('daily_standing_log')
-      .select(`
-        id,
-        log_date,
-        student_name,
-        student_roll,
-        standing_reason,
-        created_at,
-        buses (
+    const maxRows = search && search.trim() ? 2000 : Math.min(Math.max(parseInt(limit, 10) || 100, 1), 1000);
+
+    let query = scopeToCollege(
+      supabaseAdmin
+        .from('daily_standing_log')
+        .select(`
           id,
-          bus_number,
-          route_name
-        ),
-        students (
-          id,
-          full_name,
-          roll_number
-        ),
-        staff_profiles (
-          id,
-          full_name
-        )
-      `)
-      .gte('log_date', startDate)
-      .lte('log_date', endDate)
-      .order('log_date', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(parseInt(limit, 10));
+          log_date,
+          trip_type,
+          student_name,
+          student_roll,
+          standing_reason,
+          created_at,
+          buses (
+            id,
+            bus_number,
+            route_name
+          ),
+          students (
+            id,
+            full_name,
+            roll_number
+          ),
+          staff_profiles (
+            id,
+            full_name
+          )
+        `)
+        .gte('log_date', startDate)
+        .lte('log_date', endDate)
+        .order('log_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(maxRows),
+      req.collegeId
+    );
 
     if (busId) query = query.eq('bus_id', busId);
     if (reason) query = query.eq('standing_reason', reason.toLowerCase().trim());
+    if (tripType === 'morning' || tripType === 'evening') query = query.eq('trip_type', tripType);
+    else if (tripType === 'legacy') query = query.is('trip_type', null);
 
     const { data: rows, error: stErr } = await query;
     if (stErr) {
@@ -506,6 +581,7 @@ async function handleGetStandingReports(req, res, next) {
     let filtered = (rows || []).map(r => ({
       id: r.id,
       date: r.log_date,
+      tripType: r.trip_type || 'legacy',
       busNumber: r.buses?.bus_number || 'N/A',
       routeName: r.buses?.route_name || 'N/A',
       studentName: r.student_name || r.students?.full_name || 'Unknown',
@@ -573,10 +649,10 @@ async function handleExportCSV(req, res, next) {
       const headers = ['Date', 'Bus Number', 'Route', 'Capacity', 'Incharge Staff', 'Status', 'Assigned Students', 'Present', 'Absent', 'Standing', 'Total Travelling'];
       const rows = (data.reports || []).map(r => [
         r.date,
-        `"${r.busNumber}"`,
-        `"${r.routeName}"`,
+        r.busNumber,
+        r.routeName,
         r.seatingCapacity,
-        `"${r.staffName}"`,
+        r.staffName,
         r.status,
         r.assignedStudents,
         r.present,
@@ -585,7 +661,7 @@ async function handleExportCSV(req, res, next) {
         r.totalTravelling
       ]);
 
-      csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+      csvContent = [headers.map(sanitizeCsvCell).join(','), ...rows.map(row => row.map(sanitizeCsvCell).join(','))].join('\n');
     } else if (type === 'bus') {
       const mockReq = { query: req.query };
       const data = await new Promise((resolve, reject) => {
@@ -594,8 +670,8 @@ async function handleExportCSV(req, res, next) {
 
       const headers = ['Bus Number', 'Route', 'Capacity', 'Assigned Students', 'Available Seats', 'Seat Utilization %', 'Present in Range', 'Absent in Range', 'Standing in Range', 'Total Travelling'];
       const rows = (data.reports || []).map(r => [
-        `"${r.busNumber}"`,
-        `"${r.routeName}"`,
+        r.busNumber,
+        r.routeName,
         r.seatingCapacity,
         r.assignedStudents,
         r.availableSeats,
@@ -606,7 +682,7 @@ async function handleExportCSV(req, res, next) {
         r.rangeTotalTravelling
       ]);
 
-      csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+      csvContent = [headers.map(sanitizeCsvCell).join(','), ...rows.map(row => row.map(sanitizeCsvCell).join(','))].join('\n');
     } else if (type === 'staff') {
       const mockReq = { query: req.query };
       const data = await new Promise((resolve, reject) => {
@@ -615,18 +691,18 @@ async function handleExportCSV(req, res, next) {
 
       const headers = ['Staff Name', 'Email', 'Status', 'Total Duties', 'Distinct Dates', 'Distinct Buses', 'Buses Handled', 'Attendance Marked', 'Standing Created'];
       const rows = (data.reports || []).map(r => [
-        `"${r.staffName}"`,
-        `"${r.email}"`,
+        r.staffName,
+        r.email,
         r.approvalStatus,
         r.totalDuties,
         r.distinctDatesCount,
         r.distinctBusesCount,
-        `"${r.busesHandled}"`,
+        r.busesHandled,
         r.attendanceRecordsMarked,
         r.standingRecordsCreated
       ]);
 
-      csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+      csvContent = [headers.map(sanitizeCsvCell).join(','), ...rows.map(row => row.map(sanitizeCsvCell).join(','))].join('\n');
     } else if (type === 'attendance') {
       const mockReq = { query: { ...req.query, limit: 1000 } };
       const data = await new Promise((resolve, reject) => {
@@ -636,16 +712,16 @@ async function handleExportCSV(req, res, next) {
       const headers = ['Date', 'Bus Number', 'Route', 'Student Name', 'Roll Number', 'Seat Number', 'Status', 'Marked By'];
       const rows = (data.reports || []).map(r => [
         r.date,
-        `"${r.busNumber}"`,
-        `"${r.routeName}"`,
-        `"${r.studentName}"`,
-        `"${r.rollNumber}"`,
+        r.busNumber,
+        r.routeName,
+        r.studentName,
+        r.rollNumber,
         r.seatNumber,
         r.status,
-        `"${r.markedBy}"`
+        r.markedBy
       ]);
 
-      csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+      csvContent = [headers.map(sanitizeCsvCell).join(','), ...rows.map(row => row.map(sanitizeCsvCell).join(','))].join('\n');
     } else if (type === 'standing') {
       const mockReq = { query: { ...req.query, limit: 1000 } };
       const data = await new Promise((resolve, reject) => {
@@ -655,19 +731,24 @@ async function handleExportCSV(req, res, next) {
       const headers = ['Date', 'Bus Number', 'Route', 'Student Name', 'Roll Number', 'Standing Reason', 'Recorded By', 'Created At'];
       const rows = (data.reports || []).map(r => [
         r.date,
-        `"${r.busNumber}"`,
-        `"${r.routeName}"`,
-        `"${r.studentName}"`,
-        `"${r.rollNumber}"`,
-        `"${r.reason}"`,
-        `"${r.recordedBy}"`,
+        r.busNumber,
+        r.routeName,
+        r.studentName,
+        r.rollNumber,
+        r.reason,
+        r.recordedBy,
         r.createdAt
       ]);
 
-      csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+      csvContent = [headers.map(sanitizeCsvCell).join(','), ...rows.map(row => row.map(sanitizeCsvCell).join(','))].join('\n');
+    } else {
+      return res.status(400).json({
+        success: false,
+        error: `Unsupported report export type: "${type}". Allowed: daily, bus, staff, attendance, standing.`
+      });
     }
 
-    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.status(200).send(csvContent);
   } catch (err) {

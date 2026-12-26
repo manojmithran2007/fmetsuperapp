@@ -8,11 +8,18 @@ const dashboardController  = require('../controllers/dashboard.controller');
 const monitoringController = require('../controllers/monitoring.controller');
 const reportsController    = require('../controllers/reports.controller');
 const auditController      = require('../controllers/audit.controller');
+const superAdminController = require('../controllers/super-admin.controller');
 const { requireAuth }      = require('../middleware/auth.middleware');
-const { requireAdmin }     = require('../middleware/role.middleware');
+const { requireAdmin, requireTenant } = require('../middleware/role.middleware');
 
-// All admin routes require valid authentication and Administrator role
-router.use(requireAuth, requireAdmin);
+// All admin routes require valid authentication, Administrator role, and tenant scoping
+router.use(requireAuth, requireAdmin, requireTenant);
+
+// ---------------------------------------------------------------------------
+// Own College Profile & Settings
+// ---------------------------------------------------------------------------
+router.get('/college', superAdminController.handleGetOwnCollege);
+router.put('/college', superAdminController.handleUpdateOwnCollege);
 
 // ---------------------------------------------------------------------------
 // Dashboard & Analytics

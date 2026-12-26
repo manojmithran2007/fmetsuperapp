@@ -5,6 +5,19 @@
 
 const Ui = {
   /**
+   * Escape untrusted text before inserting into HTML contexts.
+   */
+  escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  },
+
+  /**
    * Display inline alert inside a designated container
    */
   showAlert(containerId, message, type = 'error') {
@@ -15,13 +28,15 @@ const Ui = {
       primary: 'alert alert-primary',
       success: 'alert alert-success',
       warning: 'alert alert-warning',
-      error: 'alert alert-error'
+      error: 'alert alert-error',
+      info: 'alert alert-primary'
     };
 
     container.className = alertClasses[type] || alertClasses.error;
-    container.innerHTML = `
-      <div>${message}</div>
-    `;
+    container.innerHTML = '';
+    const msgEl = document.createElement('div');
+    msgEl.textContent = message == null ? '' : String(message);
+    container.appendChild(msgEl);
     container.style.display = 'flex';
   },
 
@@ -94,7 +109,14 @@ const Ui = {
     };
 
     toast.className = `toast toast-${normalizedType}`;
-    toast.innerHTML = `<span class="toast-icon">${icons[normalizedType] || 'ℹ️'}</span> <span class="toast-message">${message}</span>`;
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'toast-icon';
+    iconSpan.textContent = icons[normalizedType] || 'ℹ️';
+    const messageSpan = document.createElement('span');
+    messageSpan.className = 'toast-message';
+    messageSpan.textContent = message == null ? '' : String(message);
+    toast.appendChild(iconSpan);
+    toast.appendChild(messageSpan);
     container.appendChild(toast);
 
     // Trigger animation
@@ -113,3 +135,12 @@ const Ui = {
 
 window.Ui = Ui;
 window.UI = Ui;
+
+// Global Escape key handler to close any open modal dialog
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal-overlay.active').forEach((modal) => {
+      modal.classList.remove('active');
+    });
+  }
+});

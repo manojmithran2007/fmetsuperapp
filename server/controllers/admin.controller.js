@@ -1,5 +1,7 @@
 const { supabaseAdmin, isConfigured } = require('../config/supabase');
 const { logAuditEvent } = require('./audit.controller');
+const { isValidUuid } = require('../utils/validation');
+const { scopeToCollege } = require('../utils/tenant');
 
 /**
  * Fetch staff profiles list with filter options and status counts
@@ -16,11 +18,14 @@ async function handleGetStaffList(req, res, next) {
 
     const { status } = req.query;
 
-    // Build query for staff list
-    let query = supabaseAdmin
-      .from('staff_profiles')
-      .select('id, full_name, email, role, approval_status, is_active, approved_at, approved_by, created_at, updated_at')
-      .order('created_at', { ascending: false });
+    // Build query for staff list (scoped to college)
+    let query = scopeToCollege(
+      supabaseAdmin
+        .from('staff_profiles')
+        .select('id, full_name, email, role, approval_status, is_active, approved_at, approved_by, created_at, updated_at')
+        .order('created_at', { ascending: false }),
+      req.collegeId
+    );
 
     if (status && ['pending', 'approved', 'rejected'].includes(status.toLowerCase())) {
       query = query.eq('approval_status', status.toLowerCase());
@@ -34,10 +39,13 @@ async function handleGetStaffList(req, res, next) {
       throw error;
     }
 
-    // Fetch counts across all statuses for dashboard badge counters
-    const { data: allStaff, error: countErr } = await supabaseAdmin
-      .from('staff_profiles')
-      .select('approval_status');
+    // Fetch counts across all statuses for dashboard badge counters (scoped to college)
+    const { data: allStaff, error: countErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('staff_profiles')
+        .select('approval_status'),
+      req.collegeId
+    );
 
     const counts = {
       total: 0,
@@ -82,19 +90,21 @@ async function handleApproveStaff(req, res, next) {
     const staffId = req.params.id;
     const adminId = req.profile.id;
 
-    if (!staffId) {
+    if (!staffId || !isValidUuid(staffId)) {
       return res.status(400).json({
         success: false,
-        error: 'Staff user ID is required.'
+        error: 'A valid staff user ID is required.'
       });
     }
 
-    // Verify staff record exists
-    const { data: existingStaff, error: fetchErr } = await supabaseAdmin
-      .from('staff_profiles')
-      .select('id, full_name, email, approval_status')
-      .eq('id', staffId)
-      .maybeSingle();
+    // Verify staff record exists within caller's college
+    const { data: existingStaff, error: fetchErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('staff_profiles')
+        .select('id, full_name, email, approval_status')
+        .eq('id', staffId),
+      req.collegeId
+    ).maybeSingle();
 
     if (fetchErr || !existingStaff) {
       return res.status(404).json({
@@ -105,15 +115,18 @@ async function handleApproveStaff(req, res, next) {
 
     const currentTimestamp = new Date().toISOString();
 
-    // Perform database update
-    const { data: updatedStaff, error: updateErr } = await supabaseAdmin
-      .from('staff_profiles')
-      .update({
-        approval_status: 'approved',
-        approved_at: currentTimestamp,
-        approved_by: adminId
-      })
-      .eq('id', staffId)
+    // Perform database update (scoped to college)
+    const { data: updatedStaff, error: updateErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('staff_profiles')
+        .update({
+          approval_status: 'approved',
+          approved_at: currentTimestamp,
+          approved_by: adminId
+        })
+        .eq('id', staffId),
+      req.collegeId
+    )
       .select('id, full_name, email, role, approval_status, is_active, approved_at, approved_by, created_at, updated_at')
       .single();
 
@@ -124,7 +137,7 @@ async function handleApproveStaff(req, res, next) {
       throw error;
     }
 
-    logAuditEvent({
+    await logAuditEvent({
       action: 'staff_approved',
       performedBy: adminId,
       performedByName: req.profile?.fullName,
@@ -158,19 +171,21 @@ async function handleRejectStaff(req, res, next) {
 
     const staffId = req.params.id;
 
-    if (!staffId) {
+    if (!staffId || !isValidUuid(staffId)) {
       return res.status(400).json({
         success: false,
-        error: 'Staff user ID is required.'
+        error: 'A valid staff user ID is required.'
       });
     }
 
-    // Verify staff record exists
-    const { data: existingStaff, error: fetchErr } = await supabaseAdmin
-      .from('staff_profiles')
-      .select('id, full_name, email, approval_status')
-      .eq('id', staffId)
-      .maybeSingle();
+    // Verify staff record exists within caller's college
+    const { data: existingStaff, error: fetchErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('staff_profiles')
+        .select('id, full_name, email, approval_status')
+        .eq('id', staffId),
+      req.collegeId
+    ).maybeSingle();
 
     if (fetchErr || !existingStaff) {
       return res.status(404).json({
@@ -179,15 +194,18 @@ async function handleRejectStaff(req, res, next) {
       });
     }
 
-    // Perform database update
-    const { data: updatedStaff, error: updateErr } = await supabaseAdmin
-      .from('staff_profiles')
-      .update({
-        approval_status: 'rejected',
-        approved_at: null,
-        approved_by: null
-      })
-      .eq('id', staffId)
+    // Perform database update (scoped to college)
+    const { data: updatedStaff, error: updateErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('staff_profiles')
+        .update({
+          approval_status: 'rejected',
+          approved_at: null,
+          approved_by: null
+        })
+        .eq('id', staffId),
+      req.collegeId
+    )
       .select('id, full_name, email, role, approval_status, is_active, approved_at, approved_by, created_at, updated_at')
       .single();
 
@@ -198,7 +216,7 @@ async function handleRejectStaff(req, res, next) {
       throw error;
     }
 
-    logAuditEvent({
+    await logAuditEvent({
       action: 'staff_rejected',
       performedBy: req.profile?.id,
       performedByName: req.profile?.fullName,

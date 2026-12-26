@@ -14,6 +14,9 @@
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/pages.css">
+  <meta name="theme-color" content="#cc112b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
 </head>
 <body>
   <!-- Header Navigation -->
@@ -70,16 +73,19 @@
               type="email"
               id="email-input"
               class="form-control"
-              placeholder="e.g. staff@college.edu or admin@college.edu"
+              placeholder="e.g. your registered email address"
               autocomplete="email"
               required
             >
           </div>
 
           <div class="form-group">
-            <label for="password-input" class="form-label">
-              Password <span class="required-mark" aria-hidden="true">*</span>
-            </label>
+            <div class="flex items-center justify-between" style="margin-bottom: var(--spacing-2);">
+              <label for="password-input" class="form-label" style="margin-bottom: 0;">
+                Password <span class="required-mark" aria-hidden="true">*</span>
+              </label>
+              <a href="forgot-password.html" style="font-size: var(--font-size-xs);">Forgot password?</a>
+            </div>
             <div class="input-password-wrapper">
               <input
                 type="password"
@@ -134,5 +140,6 @@
   <script src="js/guards.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/pages/login.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

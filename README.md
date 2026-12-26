@@ -56,6 +56,9 @@ All database migration scripts are located in the `database/` directory:
 2. [`database/phase2.sql`](database/phase2.sql) — `buses` and `students` tables, foreign keys, and RLS policies.
 3. [`database/phase3.sql`](database/phase3.sql) — `daily_bus_assignments`, `daily_attendance`, and `daily_standing_log` tables with composite uniqueness constraints.
 4. [`database/phase4.sql`](database/phase4.sql) — `audit_logs` table, composite reporting indexes, and PostgREST schema reloads.
+5. [`database/phase5.sql`](database/phase5.sql) — Direct-entry standing student columns (`student_name`, `student_roll`) and nullable `student_id`.
+6. [`database/phase6.sql`](database/phase6.sql) — Security hardening migration (append-only `audit_logs` RLS, unique direct-entry standing index, tighter staff RLS policies).
+7. [`database/phase7_multitenant.sql`](database/phase7_multitenant.sql) — Multi-college SaaS migration (`colleges`, `super_admin_profiles`, nullable `college_id` rollout, verification queries, and commented backfill/RLS swap steps).
 
 Execute these scripts in sequential order within the **Supabase SQL Editor**.
 

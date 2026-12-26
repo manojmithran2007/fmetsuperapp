@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Super Admin Console - College Bus SaaS Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/pages.css">
+  <meta name="theme-color" content="#cc112b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <nav class="navbar" aria-label="Super Admin Navigation">
+        <a href="super-admin-dashboard.html" class="nav-brand">
+          <span class="brand-badge" aria-hidden="true">SA</span>
+          <span>Platform Super Admin</span>
+        </a>
+        <div class="flex items-center gap-3">
+          <span id="super-admin-name" class="badge badge-primary">Super Admin</span>
+          <button type="button" id="logout-btn" class="btn btn-outline btn-sm">Sign Out</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div class="container">
+      <div class="dashboard-title-row" style="margin-bottom: var(--spacing-6);">
+        <div>
+          <h1 style="font-size: var(--font-size-3xl);">Colleges &amp; Tenants</h1>
+          <p style="margin-top: var(--spacing-1);">Manage onboarded colleges, activation status, and College Administrators.</p>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button type="button" id="refresh-colleges-btn" class="btn btn-outline">↻ Refresh</button>
+          <button type="button" id="open-create-college-btn" class="btn btn-primary">+ Register College</button>
+        </div>
+      </div>
+
+      <!-- Platform Summary Banner -->
+      <section class="duty-stat-banner" aria-label="Platform Summary">
+        <div class="duty-stat-box">
+          <div id="kpi-total-colleges" class="duty-stat-num">0</div>
+          <div class="duty-stat-title">Total Colleges</div>
+        </div>
+        <div class="duty-stat-box">
+          <div id="kpi-active-colleges" class="duty-stat-num" style="color: var(--color-success-dark);">0</div>
+          <div class="duty-stat-title">Active</div>
+        </div>
+        <div class="duty-stat-box">
+          <div id="kpi-suspended-colleges" class="duty-stat-num" style="color: var(--color-error-dark);">0</div>
+          <div class="duty-stat-title">Suspended</div>
+        </div>
+        <div class="duty-stat-box">
+          <div id="kpi-total-buses" class="duty-stat-num">0</div>
+          <div class="duty-stat-title">Total Buses</div>
+        </div>
+        <div class="duty-stat-box">
+          <div id="kpi-total-students" class="duty-stat-num">0</div>
+          <div class="duty-stat-title">Active Students</div>
+        </div>
+      </section>
+
+      <div id="sa-alert" style="display: none;" role="alert"></div>
+
+      <div class="card">
+        <div class="card-header flex items-center justify-between flex-wrap gap-3">
+          <h2 class="card-title" style="font-size: var(--font-size-lg);">Registered Colleges</h2>
+          <div class="flex items-center gap-3 flex-wrap">
+            <input
+              type="search"
+              id="college-search-input"
+              class="form-control"
+              placeholder="Search name, slug, or code..."
+              style="min-width: 220px; width: auto;"
+              aria-label="Search colleges"
+            >
+            <select id="college-status-filter" class="form-control form-select" style="width: auto; min-width: 150px;" aria-label="Filter by status">
+              <option value="">All Statuses</option>
+              <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
+              <option value="pending">Pending</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>College</th>
+                <th>Code</th>
+                <th>Fleet / Students</th>
+                <th>Timezone</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="colleges-tbody">
+              <tr><td colspan="6" style="text-align: center;">Loading colleges…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Register College Modal -->
+  <div id="create-college-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Register New College</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="create-college-modal" aria-label="Close">&times;</button>
+      </div>
+      <form id="create-college-form">
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="college-name" class="form-label">College Name *</label>
+            <input type="text" id="college-name" class="form-control" required placeholder="e.g. St. Xavier College of Engineering">
+          </div>
+          <div class="form-group">
+            <label for="college-slug" class="form-label">Slug (optional)</label>
+            <input type="text" id="college-slug" class="form-control" placeholder="e.g. st-xavier-eng">
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="form-group">
+              <label for="college-code" class="form-label">Code</label>
+              <input type="text" id="college-code" class="form-control" placeholder="e.g. SXCE">
+            </div>
+            <div class="form-group">
+              <label for="college-timezone" class="form-label">Timezone</label>
+              <input type="text" id="college-timezone" class="form-control" value="Asia/Kolkata">
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="form-group">
+              <label for="college-email" class="form-label">Contact Email</label>
+              <input type="email" id="college-email" class="form-control" placeholder="transport@college.edu">
+            </div>
+            <div class="form-group">
+              <label for="college-phone" class="form-label">Contact Phone</label>
+              <input type="text" id="college-phone" class="form-control" placeholder="+91 98765 43210">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="college-address" class="form-label">Campus Address</label>
+            <input type="text" id="college-address" class="form-control" placeholder="City, State">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="create-college-modal">Cancel</button>
+          <button type="submit" id="create-college-submit" class="btn btn-primary">Create College</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit College Modal -->
+  <div id="edit-college-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Edit College Details</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="edit-college-modal" aria-label="Close">&times;</button>
+      </div>
+      <form id="edit-college-form">
+        <div class="modal-body">
+          <input type="hidden" id="edit-college-id">
+          <div class="form-group">
+            <label for="edit-college-name" class="form-label">College Name *</label>
+            <input type="text" id="edit-college-name" class="form-control" required>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="form-group">
+              <label for="edit-college-code" class="form-label">Code</label>
+              <input type="text" id="edit-college-code" class="form-control">
+            </div>
+            <div class="form-group">
+              <label for="edit-college-timezone" class="form-label">Timezone</label>
+              <input type="text" id="edit-college-timezone" class="form-control">
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="form-group">
+              <label for="edit-college-email" class="form-label">Contact Email</label>
+              <input type="email" id="edit-college-email" class="form-control">
+            </div>
+            <div class="form-group">
+              <label for="edit-college-phone" class="form-label">Contact Phone</label>
+              <input type="text" id="edit-college-phone" class="form-control">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="edit-college-address" class="form-label">Campus Address</label>
+            <input type="text" id="edit-college-address" class="form-control">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="edit-college-modal">Cancel</button>
+          <button type="submit" id="edit-college-submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- College Details Modal -->
+  <div id="college-details-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="details-college-title" class="modal-title">College Details</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="college-details-modal" aria-label="Close">&times;</button>
+      </div>
+      <div id="details-college-body" class="modal-body">
+        Loading details…
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="college-details-modal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create College Admin Modal -->
+  <div id="create-admin-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Add College Admin</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="create-admin-modal" aria-label="Close">&times;</button>
+      </div>
+      <form id="create-admin-form">
+        <div class="modal-body">
+          <input type="hidden" id="admin-college-id">
+          <p id="admin-college-label" style="font-size: var(--font-size-sm); margin-bottom: var(--spacing-4);"></p>
+          <div class="form-group">
+            <label for="admin-full-name" class="form-label">Full Name *</label>
+            <input type="text" id="admin-full-name" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label for="admin-email" class="form-label">Email *</label>
+            <input type="email" id="admin-email" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label for="admin-password" class="form-label">Temporary Password *</label>
+            <input type="password" id="admin-password" class="form-control" required placeholder="Min 8 chars, upper, lower & number">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="create-admin-modal">Cancel</button>
+          <button type="submit" id="create-admin-submit" class="btn btn-primary">Create Admin</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirmation Dialog Modal -->
+  <div id="confirm-action-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-dialog" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 id="confirm-action-title" class="modal-title">Confirm Action</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="confirm-action-modal" aria-label="Close">&times;</button>
+      </div>
+      <div id="confirm-action-message" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="confirm-action-modal">Cancel</button>
+        <button type="button" id="confirm-action-ok" class="btn btn-danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/guards.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/pages/super-admin-dashboard.js"></script>
+  <script src="js/pwa.js"></script>
+</body>
+</html>

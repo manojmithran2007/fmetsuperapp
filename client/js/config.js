@@ -22,6 +22,12 @@ window.APP_CONFIG.isConfigured = function () {
   );
 };
 
+// Helper to clean malformed or suffixed Supabase URLs
+function cleanSupabaseUrl(url) {
+  if (!url) return '';
+  return url.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/auth\/v1\/?$/i, '').replace(/\/+$/, '');
+}
+
 // Synchronize public runtime configuration from backend to respect Vercel environment variables
 window.APP_CONFIG.syncPromise = (function () {
   if (typeof fetch === 'function' && typeof window !== 'undefined') {
@@ -29,9 +35,10 @@ window.APP_CONFIG.syncPromise = (function () {
       .then(res => res.ok ? res.json() : null)
       .then(cfg => {
         if (cfg && cfg.supabaseUrl && cfg.supabaseAnonKey) {
-          const changed = window.APP_CONFIG.SUPABASE_URL !== cfg.supabaseUrl ||
+          const sanitizedUrl = cleanSupabaseUrl(cfg.supabaseUrl);
+          const changed = window.APP_CONFIG.SUPABASE_URL !== sanitizedUrl ||
                           window.APP_CONFIG.SUPABASE_ANON_KEY !== cfg.supabaseAnonKey;
-          window.APP_CONFIG.SUPABASE_URL = cfg.supabaseUrl;
+          window.APP_CONFIG.SUPABASE_URL = sanitizedUrl;
           window.APP_CONFIG.SUPABASE_ANON_KEY = cfg.supabaseAnonKey;
           if (changed && window.Auth && typeof window.Auth.init === 'function') {
             window.Auth.init(true);

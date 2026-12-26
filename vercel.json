@@ -1,5 +1,20 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
+    {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json; charset=utf-8" }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
@@ -26,12 +41,28 @@
       "destination": "/client/register.html"
     },
     {
+      "source": "/forgot-password",
+      "destination": "/client/forgot-password.html"
+    },
+    {
+      "source": "/reset-password",
+      "destination": "/client/reset-password.html"
+    },
+    {
+      "source": "/super-admin-dashboard",
+      "destination": "/client/super-admin-dashboard.html"
+    },
+    {
       "source": "/admin-dashboard",
       "destination": "/client/admin-dashboard.html"
     },
     {
       "source": "/staff-dashboard",
       "destination": "/client/staff-dashboard.html"
+    },
+    {
+      "source": "/student-dashboard",
+      "destination": "/client/student-dashboard.html"
     },
     {
       "source": "/staff-bus",

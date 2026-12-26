@@ -4,6 +4,8 @@
  */
 
 const { supabaseAdmin, isConfigured } = require('../config/supabase');
+const { getLocalTodayDate } = require('../utils/validation');
+const { scopeToCollege } = require('../utils/tenant');
 
 // ---------------------------------------------------------------------------
 // GET /api/admin/dashboard/stats
@@ -15,9 +17,9 @@ async function handleGetStats(req, res, next) {
     }
 
     const [busResult, studentResult, staffResult] = await Promise.all([
-      supabaseAdmin.from('buses').select('id, seating_capacity'),
-      supabaseAdmin.from('students').select('id, bus_id'),
-      supabaseAdmin.from('staff_profiles').select('id, approval_status')
+      scopeToCollege(supabaseAdmin.from('buses').select('id, seating_capacity'), req.collegeId),
+      scopeToCollege(supabaseAdmin.from('students').select('id, bus_id').eq('is_active', true), req.collegeId),
+      scopeToCollege(supabaseAdmin.from('staff_profiles').select('id, approval_status'), req.collegeId)
     ]);
 
     const buses    = busResult.data    || [];
@@ -56,21 +58,30 @@ async function handleGetRecent(req, res, next) {
     }
 
     const [busRes, staffRes, studentRes] = await Promise.all([
-      supabaseAdmin
-        .from('buses')
-        .select('id, bus_number, route_name, seating_capacity, created_at')
-        .order('created_at', { ascending: false })
-        .limit(5),
-      supabaseAdmin
-        .from('staff_profiles')
-        .select('id, full_name, email, approval_status, created_at')
-        .order('created_at', { ascending: false })
-        .limit(5),
-      supabaseAdmin
-        .from('students')
-        .select('id, full_name, roll_number, bus_id, created_at, buses(bus_number)')
-        .order('created_at', { ascending: false })
-        .limit(5)
+      scopeToCollege(
+        supabaseAdmin
+          .from('buses')
+          .select('id, bus_number, route_name, seating_capacity, created_at')
+          .order('created_at', { ascending: false })
+          .limit(5),
+        req.collegeId
+      ),
+      scopeToCollege(
+        supabaseAdmin
+          .from('staff_profiles')
+          .select('id, full_name, email, approval_status, created_at')
+          .order('created_at', { ascending: false })
+          .limit(5),
+        req.collegeId
+      ),
+      scopeToCollege(
+        supabaseAdmin
+          .from('students')
+          .select('id, full_name, roll_number, bus_id, created_at, buses(bus_number)')
+          .order('created_at', { ascending: false })
+          .limit(5),
+        req.collegeId
+      )
     ]);
 
     return res.status(200).json({
@@ -97,9 +108,9 @@ async function handleGetAnalytics(req, res, next) {
     }
 
     const [busResult, studentResult, staffResult] = await Promise.all([
-      supabaseAdmin.from('buses').select('id, bus_number, route_name, seating_capacity, is_active').order('bus_number'),
-      supabaseAdmin.from('students').select('id, bus_id'),
-      supabaseAdmin.from('staff_profiles').select('id, approval_status')
+      scopeToCollege(supabaseAdmin.from('buses').select('id, bus_number, route_name, seating_capacity, is_active').order('bus_number'), req.collegeId),
+      scopeToCollege(supabaseAdmin.from('students').select('id, bus_id').eq('is_active', true), req.collegeId),
+      scopeToCollege(supabaseAdmin.from('staff_profiles').select('id, approval_status'), req.collegeId)
     ]);
 
     const buses    = busResult.data    || [];
@@ -153,7 +164,7 @@ async function handleGetAdvancedAnalytics(req, res, next) {
     }
 
     const { from, to, days = 7 } = req.query;
-    const endDate = to || new Date().toISOString().split('T')[0];
+    const endDate = to || getLocalTodayDate();
     let startDate = from;
 
     if (!startDate) {
@@ -164,9 +175,9 @@ async function handleGetAdvancedAnalytics(req, res, next) {
 
     // 1. Fetch Fleet Overview
     const [busRes, studentRes, staffRes] = await Promise.all([
-      supabaseAdmin.from('buses').select('id, bus_number, route_name, seating_capacity, is_active').order('bus_number'),
-      supabaseAdmin.from('students').select('id, bus_id'),
-      supabaseAdmin.from('staff_profiles').select('id, approval_status')
+      scopeToCollege(supabaseAdmin.from('buses').select('id, bus_number, route_name, seating_capacity, is_active').order('bus_number'), req.collegeId),
+      scopeToCollege(supabaseAdmin.from('students').select('id, bus_id').eq('is_active', true), req.collegeId),
+      scopeToCollege(supabaseAdmin.from('staff_profiles').select('id, approval_status'), req.collegeId)
     ]);
 
     const buses = busRes.data || [];

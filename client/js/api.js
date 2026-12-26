@@ -5,17 +5,26 @@
 
 const Api = {
   /**
-   * Helper to perform authenticated fetch requests to Express backend
+   * Helper to perform authenticated fetch requests to Express backend.
+   * Automatically retries once on 401 after refreshing an expired access token.
    */
-  async request(endpoint, options = {}) {
+  async request(endpoint, options = {}, _retried = false) {
     const url = `${window.APP_CONFIG.API_BASE_URL}${endpoint}`;
     const headers = {
       'Content-Type': 'application/json',
       ...(options.headers || {})
     };
 
-    // Attach Bearer token if user is logged in via Supabase Auth
-    if (window.Auth && window.Auth.getAccessToken()) {
+    const isAuthBypass =
+      endpoint.startsWith('/auth/login') ||
+      endpoint.startsWith('/auth/register') ||
+      endpoint.startsWith('/auth/refresh') ||
+      endpoint.startsWith('/auth/forgot-password') ||
+      endpoint.startsWith('/auth/reset-password') ||
+      endpoint.startsWith('/auth/logout');
+
+    // Attach Bearer token if caller didn't explicitly supply one
+    if (!headers['Authorization'] && window.Auth && window.Auth.getAccessToken()) {
       headers['Authorization'] = `Bearer ${window.Auth.getAccessToken()}`;
     }
 
@@ -24,6 +33,24 @@ const Api = {
         ...options,
         headers
       });
+
+      // Attempt one silent token refresh on 401 for protected routes
+      if (response.status === 401 && !_retried && !isAuthBypass && window.Auth && typeof window.Auth.refreshSession === 'function') {
+        const refreshed = await window.Auth.refreshSession();
+        if (refreshed?.access_token) {
+          return this.request(
+            endpoint,
+            {
+              ...options,
+              headers: {
+                ...(options.headers || {}),
+                Authorization: `Bearer ${refreshed.access_token}`
+              }
+            },
+            true
+          );
+        }
+      }
 
       const contentType = response.headers.get('content-type');
       let data = null;
@@ -65,6 +92,121 @@ const Api = {
   // Authenticated user profile verification endpoint
   async getMe() {
     return this.request('/auth/me', { method: 'GET' });
+  },
+
+  // User sign-in endpoint (Admin and Staff)
+  async login(payload) {
+    return this.request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  // Server-side logout & audit logging
+  async logout() {
+    return this.request('/auth/logout', { method: 'POST' });
+  },
+
+  // Request password reset link
+  async forgotPassword(email) {
+    return this.request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    });
+  },
+
+  // Complete password reset with recovery Bearer token
+  async resetPassword(recoveryToken, payload) {
+    return this.request('/auth/reset-password', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${recoveryToken}` },
+      body: JSON.stringify(payload)
+    });
+  },
+
+  // Change password for authenticated user
+  async changePassword(payload) {
+    return this.request('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  // Admin access test endpoint
+  async checkAdminAccess() {
+    return this.request('/auth/admin-check', { method: 'GET' });
+  },
+
+  // Staff access test endpoint
+  async checkStaffAccess() {
+    return this.request('/auth/staff-check', { method: 'GET' });
+  },
+
+  // -------------------------------------------------------------------------
+  // Super Admin & College Profile Management (Multi-College SaaS)
+  // -------------------------------------------------------------------------
+  async getColleges(options = {}) {
+    const params = new URLSearchParams();
+    if (typeof options === 'string') {
+      if (options) params.set('status', options);
+    } else if (options && typeof options === 'object') {
+      if (options.status) params.set('status', options.status);
+      if (options.search) params.set('search', options.search);
+    }
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/super-admin/colleges${qs}`, { method: 'GET' });
+  },
+
+  async getCollegeDetails(collegeId) {
+    return this.request(`/super-admin/colleges/${encodeURIComponent(collegeId)}`, { method: 'GET' });
+  },
+
+  async createCollege(payload) {
+    return this.request('/super-admin/colleges', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  async updateCollege(collegeId, payload) {
+    return this.request(`/super-admin/colleges/${encodeURIComponent(collegeId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  async createCollegeAdmin(collegeId, payload) {
+    return this.request(`/super-admin/colleges/${encodeURIComponent(collegeId)}/admins`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  async getOwnCollege() {
+    return this.request('/admin/college', { method: 'GET' });
+  },
+
+  async updateOwnCollege(payload) {
+    return this.request('/admin/college', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  // -------------------------------------------------------------------------
+  // Student Portal (Authenticated Student Self-Service)
+  // -------------------------------------------------------------------------
+  async getStudentMe() {
+    return this.request('/student/me', { method: 'GET' });
+  },
+
+  async getStudentAttendance(filters = {}) {
+    const params = new URLSearchParams();
+    if (filters.from) params.set('from', filters.from);
+    if (filters.to) params.set('to', filters.to);
+    if (filters.tripType) params.set('tripType', filters.tripType);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/student/attendance${qs}`, { method: 'GET' });
   },
 
   // -------------------------------------------------------------------------
@@ -175,29 +317,42 @@ const Api = {
   },
 
   // =========================================================================
-  // Staff Daily Bus Operations
+  // Staff Daily Bus Operations (Morning & Evening Trip Support)
   // =========================================================================
-  async getStaffAvailableBuses(date = '') {
-    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+  async getStaffAvailableBuses(date = '', tripType = 'morning') {
+    const params = new URLSearchParams();
+    if (date) params.set('date', date);
+    if (tripType) params.set('tripType', tripType);
+    const qs = params.toString() ? `?${params.toString()}` : '';
     return this.request(`/staff/buses/available${qs}`, { method: 'GET' });
   },
 
-  async staffClaimBus(busId) {
+  async staffClaimBus(busId, tripType = 'morning') {
     return this.request('/staff/buses/claim', {
       method: 'POST',
-      body: JSON.stringify({ busId })
+      body: JSON.stringify({ busId, tripType })
     });
   },
 
-  async getStaffActiveDuty(date = '') {
-    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+  async releaseStaffBus(payload = {}) {
+    return this.request('/staff/buses/release', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  async getStaffActiveDuty(date = '', tripType = 'morning') {
+    const params = new URLSearchParams();
+    if (date) params.set('date', date);
+    if (tripType) params.set('tripType', tripType);
+    const qs = params.toString() ? `?${params.toString()}` : '';
     return this.request(`/staff/buses/active${qs}`, { method: 'GET' });
   },
 
-  async completeStaffDuty(assignmentId = '') {
+  async completeStaffDuty(assignmentId = '', tripType = '') {
     return this.request('/staff/buses/complete-duty', {
       method: 'POST',
-      body: JSON.stringify({ assignmentId })
+      body: JSON.stringify({ assignmentId, tripType })
     });
   },
 
@@ -212,9 +367,11 @@ const Api = {
     });
   },
 
-  async getStaffTodayAttendance(busId, date = '') {
-    const qs = date ? `&date=${encodeURIComponent(date)}` : '';
-    return this.request(`/staff/attendance/today?busId=${encodeURIComponent(busId)}${qs}`, { method: 'GET' });
+  async getStaffTodayAttendance(busId, date = '', tripType = 'morning') {
+    const params = new URLSearchParams({ busId });
+    if (date) params.set('date', date);
+    if (tripType) params.set('tripType', tripType);
+    return this.request(`/staff/attendance/today?${params.toString()}`, { method: 'GET' });
   },
 
   async saveStaffAttendance(payload) {
@@ -224,9 +381,11 @@ const Api = {
     });
   },
 
-  async getStaffTodayStanding(busId, date = '') {
-    const qs = date ? `&date=${encodeURIComponent(date)}` : '';
-    return this.request(`/staff/standing/today?busId=${encodeURIComponent(busId)}${qs}`, { method: 'GET' });
+  async getStaffTodayStanding(busId, date = '', tripType = 'morning') {
+    const params = new URLSearchParams({ busId });
+    if (date) params.set('date', date);
+    if (tripType) params.set('tripType', tripType);
+    return this.request(`/staff/standing/today?${params.toString()}`, { method: 'GET' });
   },
 
   async addStaffStandingStudent(payload) {
@@ -244,13 +403,16 @@ const Api = {
     return this.request(`/staff/standing/search-students?q=${encodeURIComponent(q)}`, { method: 'GET' });
   },
 
-  async getStaffTodayReport(busId, date = '') {
-    const qs = date ? `&date=${encodeURIComponent(date)}` : '';
-    return this.request(`/staff/report/today?busId=${encodeURIComponent(busId)}${qs}`, { method: 'GET' });
+  async getStaffTodayReport(busId, date = '', tripType = 'morning') {
+    const params = new URLSearchParams({ busId });
+    if (date) params.set('date', date);
+    if (tripType) params.set('tripType', tripType);
+    return this.request(`/staff/report/today?${params.toString()}`, { method: 'GET' });
   },
 
-  async getStaffHistory() {
-    return this.request('/staff/history', { method: 'GET' });
+  async getStaffHistory(tripType = '') {
+    const qs = tripType ? `?tripType=${encodeURIComponent(tripType)}` : '';
+    return this.request(`/staff/history${qs}`, { method: 'GET' });
   },
 
   async getStaffHistoryDetail(assignmentId) {

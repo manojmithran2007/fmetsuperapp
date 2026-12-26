@@ -24,12 +24,23 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 let currentDuty = null;
+const currentTripType = (() => {
+  const p = new URLSearchParams(window.location.search).get('tripType');
+  if (p === 'morning' || p === 'evening') {
+    sessionStorage.setItem('staff_trip_type', p);
+    return p;
+  }
+  const s = sessionStorage.getItem('staff_trip_type');
+  return (s === 'morning' || s === 'evening') ? s : 'morning';
+})();
 
 function setupProfileUI(profile) {
   const staffName = profile.fullName || 'Staff Incharge';
-  document.getElementById('staff-name').textContent = staffName;
-  if (profile.fullName) {
-    document.getElementById('staff-avatar').textContent = profile.fullName.charAt(0).toUpperCase();
+  const staffNameEl = document.getElementById('staff-name');
+  if (staffNameEl) staffNameEl.textContent = staffName;
+  const staffAvatarEl = document.getElementById('staff-avatar');
+  if (staffAvatarEl && profile.fullName) {
+    staffAvatarEl.textContent = profile.fullName.charAt(0).toUpperCase();
   }
 }
 
@@ -43,7 +54,7 @@ async function loadDutyCockpit() {
   content.style.display = 'none';
 
   try {
-    const res = await window.Api.getStaffActiveDuty();
+    const res = await window.Api.getStaffActiveDuty('', currentTripType);
     loading.style.display = 'none';
 
     if (!res.success || !res.hasActiveDuty || !res.activeDuty) {
@@ -90,7 +101,7 @@ async function loadDutyCockpit() {
     document.getElementById('cockpit-stat-total-travelling').textContent = stats.totalTravellingToday;
 
     // Update Action Links
-    const qs = `?busId=${encodeURIComponent(bus.id)}`;
+    const qs = `?busId=${encodeURIComponent(bus.id)}&tripType=${encodeURIComponent(currentTripType)}`;
     document.getElementById('btn-goto-attendance').href = `bus-attendance.html${qs}`;
     document.getElementById('btn-goto-standing').href = `standing-students.html${qs}`;
     document.getElementById('btn-goto-report').href = `today-report.html${qs}`;

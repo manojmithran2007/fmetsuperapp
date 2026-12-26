@@ -26,12 +26,23 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 let currentBusId = null;
+const currentTripType = (() => {
+  const p = new URLSearchParams(window.location.search).get('tripType');
+  if (p === 'morning' || p === 'evening') {
+    sessionStorage.setItem('staff_trip_type', p);
+    return p;
+  }
+  const s = sessionStorage.getItem('staff_trip_type');
+  return (s === 'morning' || s === 'evening') ? s : 'morning';
+})();
 
 function setupProfileUI(profile) {
   const staffName = profile.fullName || 'Staff Incharge';
-  document.getElementById('staff-name').textContent = staffName;
-  if (profile.fullName) {
-    document.getElementById('staff-avatar').textContent = profile.fullName.charAt(0).toUpperCase();
+  const staffNameEl = document.getElementById('staff-name');
+  if (staffNameEl) staffNameEl.textContent = staffName;
+  const staffAvatarEl = document.getElementById('staff-avatar');
+  if (staffAvatarEl && profile.fullName) {
+    staffAvatarEl.textContent = profile.fullName.charAt(0).toUpperCase();
   }
 }
 
@@ -39,7 +50,7 @@ async function initReportPage() {
   const urlParams = new URLSearchParams(window.location.search);
   let busId = urlParams.get('busId');
 
-  const activeRes = await window.Api.getStaffActiveDuty();
+  const activeRes = await window.Api.getStaffActiveDuty('', currentTripType);
   if (activeRes.success && activeRes.hasActiveDuty && activeRes.activeDuty) {
     if (!busId) {
       busId = activeRes.activeDuty.bus.id;
@@ -53,8 +64,8 @@ async function initReportPage() {
 
   currentBusId = busId;
 
-  // Update navigation links with busId
-  const qs = `?busId=${encodeURIComponent(busId)}`;
+  // Update navigation links with busId & tripType
+  const qs = `?busId=${encodeURIComponent(busId)}&tripType=${encodeURIComponent(currentTripType)}`;
   document.getElementById('nav-active-bus').href = `staff-bus.html${qs}`;
   document.getElementById('nav-attendance').href = `bus-attendance.html${qs}`;
   document.getElementById('nav-standing').href = `standing-students.html${qs}`;
@@ -71,7 +82,7 @@ async function loadReport() {
   container.style.display = 'none';
 
   try {
-    const res = await window.Api.getStaffTodayReport(currentBusId);
+    const res = await window.Api.getStaffTodayReport(currentBusId, '', currentTripType);
     loading.style.display = 'none';
 
     if (!res.success || !res.report) {

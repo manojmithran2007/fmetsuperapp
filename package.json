@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server/server.js",
     "dev": "node --watch server/server.js",
+    "test": "node --test server/tests/auth.test.js && node --test server/tests/multitenant.test.js && node --test server/tests/security.test.js && node --test server/tests/trips.test.js && node --test server/tests/pwa.test.js",
     "test:health": "node -e \"fetch('http://localhost:5000/api/health').then(r=>r.json()).then(console.log).catch(console.error)\""
   },
   "keywords": [

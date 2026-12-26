@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Transit Portal - College Bus Management Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/pages.css">
+  <meta name="theme-color" content="#cc112b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <nav class="navbar" aria-label="Student Navigation">
+        <a href="student-dashboard.html" class="nav-brand">
+          <span class="brand-badge" aria-hidden="true">ST</span>
+          <span>Student Transit Portal</span>
+        </a>
+        <div class="flex items-center gap-3">
+          <span id="student-college-badge" class="badge badge-primary" style="display:none;"></span>
+          <button type="button" id="student-logout-btn" class="btn btn-outline btn-sm">Sign Out</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div class="container">
+      <div class="card" style="margin-bottom: var(--spacing-6); border-left: 4px solid var(--color-primary-600);">
+        <div class="dashboard-title-row">
+          <div>
+            <h1 id="student-name" style="font-size: var(--font-size-3xl);">Student Dashboard</h1>
+            <p id="student-meta" style="margin-top: var(--spacing-1);">Loading your transit pass and attendance…</p>
+          </div>
+          <span class="badge badge-success">Personal Pass</span>
+        </div>
+      </div>
+
+      <div id="student-alert" style="display:none;" role="alert"></div>
+
+      <!-- Bus Assignment Summary -->
+      <section class="duty-stat-banner" aria-label="Bus Pass Summary">
+        <div class="duty-stat-box">
+          <div id="stu-bus-number" class="duty-stat-num">—</div>
+          <div class="duty-stat-title">Assigned Bus</div>
+        </div>
+        <div class="duty-stat-box">
+          <div id="stu-seat-number" class="duty-stat-num">—</div>
+          <div class="duty-stat-title">Seat Number</div>
+        </div>
+        <div class="duty-stat-box">
+          <div id="stu-present-count" class="duty-stat-num" style="color: var(--color-success-dark);">0</div>
+          <div class="duty-stat-title">Days Present</div>
+        </div>
+        <div class="duty-stat-box">
+          <div id="stu-absent-count" class="duty-stat-num" style="color: var(--color-error-dark);">0</div>
+          <div class="duty-stat-title">Days Absent</div>
+        </div>
+      </section>
+
+      <div class="card" style="margin-bottom: var(--spacing-6);">
+        <div class="card-header">
+          <h2 class="card-title">Route &amp; Pass Details</h2>
+        </div>
+        <div id="stu-pass-details" style="font-size: var(--font-size-sm); color: var(--color-text-muted);">
+          Loading pass details…
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h2 class="card-title">My Attendance History</h2>
+            <p class="card-subtitle">Morning, Evening, and historical bus attendance records</p>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <select id="student-trip-filter" class="form-control form-select" style="width: auto; min-width: 140px;" aria-label="Filter by trip">
+              <option value="all">All Trips</option>
+              <option value="morning">Morning</option>
+              <option value="evening">Evening</option>
+              <option value="legacy">Legacy</option>
+            </select>
+            <button type="button" id="refresh-attendance-btn" class="btn btn-outline btn-sm">↻ Refresh</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Trip</th>
+                <th>Bus</th>
+                <th>Route</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="student-attendance-tbody">
+              <tr><td colspan="5" style="text-align:center; padding: var(--spacing-6);">Loading attendance…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-content">
+      <div><span>College Bus Management System</span> • <span>Student Portal</span></div>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/guards.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/pages/student-dashboard.js"></script>
+  <script src="js/pwa.js"></script>
+</body>
+</html>

@@ -4,9 +4,11 @@
  */
 
 const { supabaseAdmin, isConfigured } = require('../config/supabase');
+const { getLocalTodayDate, isValidDateString } = require('../utils/validation');
+const { scopeToCollege } = require('../utils/tenant');
 
 function getTodayDateString() {
-  return new Date().toISOString().split('T')[0];
+  return getLocalTodayDate();
 }
 
 // ---------------------------------------------------------------------------
@@ -20,12 +22,22 @@ async function handleGetTodayMonitoring(req, res, next) {
     }
 
     const today = req.query.date || getTodayDateString();
+    if (!isValidDateString(today)) {
+      return res.status(400).json({ success: false, error: 'Invalid date format. Use YYYY-MM-DD.' });
+    }
+    const tripType = req.query.tripType ? String(req.query.tripType).toLowerCase() : 'all';
+    if (!['all', 'morning', 'evening', 'legacy'].includes(tripType)) {
+      return res.status(400).json({ success: false, error: 'Invalid tripType filter.' });
+    }
 
-    // 1. Fetch all active buses
-    const { data: buses, error: busErr } = await supabaseAdmin
-      .from('buses')
-      .select('id, bus_number, route_name, seating_capacity, is_active')
-      .order('bus_number', { ascending: true });
+    // 1. Fetch all active buses (scoped to college)
+    const { data: buses, error: busErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('buses')
+        .select('id, bus_number, route_name, seating_capacity, is_active')
+        .order('bus_number', { ascending: true }),
+      req.collegeId
+    );
 
     if (busErr) {
       const err = new Error('Failed to fetch fleet buses: ' + busErr.message);
@@ -33,11 +45,18 @@ async function handleGetTodayMonitoring(req, res, next) {
       throw err;
     }
 
-    // 2. Fetch daily duty assignments for today
-    const { data: assignments, error: assignErr } = await supabaseAdmin
-      .from('daily_bus_assignments')
-      .select('id, bus_id, staff_id, status, start_time, completed_at, staff_profiles(id, full_name, email)')
-      .eq('assignment_date', today);
+    // 2. Fetch daily duty assignments for today (scoped to college & optional tripType)
+    let assignQuery = scopeToCollege(
+      supabaseAdmin
+        .from('daily_bus_assignments')
+        .select('id, bus_id, staff_id, trip_type, status, start_time, completed_at, staff_profiles(id, full_name, email)')
+        .eq('assignment_date', today),
+      req.collegeId
+    );
+    if (tripType === 'morning' || tripType === 'evening') assignQuery = assignQuery.eq('trip_type', tripType);
+    else if (tripType === 'legacy') assignQuery = assignQuery.is('trip_type', null);
+
+    const { data: assignments, error: assignErr } = await assignQuery;
 
     if (assignErr) {
       const err = new Error('Failed to fetch duty assignments: ' + assignErr.message);
@@ -52,12 +71,15 @@ async function handleGetTodayMonitoring(req, res, next) {
       }
     }
 
-    // 3. Fetch student counts per bus
-    const { data: studentList } = await supabaseAdmin
-      .from('students')
-      .select('bus_id')
-      .eq('is_active', true)
-      .not('bus_id', 'is', null);
+    // 3. Fetch student counts per bus (scoped to college)
+    const { data: studentList } = await scopeToCollege(
+      supabaseAdmin
+        .from('students')
+        .select('bus_id')
+        .eq('is_active', true)
+        .not('bus_id', 'is', null),
+      req.collegeId
+    );
 
     const studentCountMap = {};
     if (studentList) {
@@ -66,11 +88,17 @@ async function handleGetTodayMonitoring(req, res, next) {
       }
     }
 
-    // 4. Fetch today's attendance grouped by bus
-    const { data: attList } = await supabaseAdmin
-      .from('daily_attendance')
-      .select('bus_id, status')
-      .eq('attendance_date', today);
+    // 4. Fetch today's attendance grouped by bus (scoped to college & optional tripType)
+    let attQuery = scopeToCollege(
+      supabaseAdmin
+        .from('daily_attendance')
+        .select('bus_id, status')
+        .eq('attendance_date', today),
+      req.collegeId
+    );
+    if (tripType === 'morning' || tripType === 'evening') attQuery = attQuery.eq('trip_type', tripType);
+    else if (tripType === 'legacy') attQuery = attQuery.is('trip_type', null);
+    const { data: attList } = await attQuery;
 
     const attMap = {};
     if (attList) {
@@ -83,11 +111,17 @@ async function handleGetTodayMonitoring(req, res, next) {
       }
     }
 
-    // 5. Fetch today's standing students grouped by bus
-    const { data: standingList } = await supabaseAdmin
-      .from('daily_standing_log')
-      .select('bus_id')
-      .eq('log_date', today);
+    // 5. Fetch today's standing students grouped by bus (scoped to college & optional tripType)
+    let standQuery = scopeToCollege(
+      supabaseAdmin
+        .from('daily_standing_log')
+        .select('bus_id')
+        .eq('log_date', today),
+      req.collegeId
+    );
+    if (tripType === 'morning' || tripType === 'evening') standQuery = standQuery.eq('trip_type', tripType);
+    else if (tripType === 'legacy') standQuery = standQuery.is('trip_type', null);
+    const { data: standingList } = await standQuery;
 
     const standingCountMap = {};
     if (standingList) {
@@ -153,6 +187,7 @@ async function handleGetTodayMonitoring(req, res, next) {
     res.json({
       success: true,
       date: today,
+      tripType,
       summary: {
         totalBuses: buses.length,
         availableBuses: availableCount,

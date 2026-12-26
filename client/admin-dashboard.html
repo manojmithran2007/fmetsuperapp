@@ -268,6 +268,9 @@
       display: block;
     }
   </style>
+  <meta name="theme-color" content="#cc112b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
 </head>
 <body>
   <!-- ====================================================================
@@ -305,8 +308,9 @@
       <div class="card" style="margin-bottom: var(--spacing-5); border-left: 4px solid var(--color-primary-600);">
         <div class="dashboard-title-row">
           <div>
-            <div class="flex items-center gap-2" style="margin-bottom: var(--spacing-2);">
+            <div class="flex items-center gap-2 flex-wrap" style="margin-bottom: var(--spacing-2);">
               <span class="badge badge-primary">Admin Dashboard</span>
+              <span id="admin-college-badge" class="badge badge-warning" style="display: none;"></span>
               <span class="badge badge-success">Active System</span>
             </div>
             <h1 style="font-size: var(--font-size-3xl);">Administrator Command Center</h1>
@@ -318,7 +322,7 @@
             <div class="avatar-circle" id="admin-avatar">A</div>
             <div>
               <div id="admin-name" style="font-weight: var(--font-weight-bold); font-size: var(--font-size-base);">Administrator</div>
-              <div id="admin-email" style="font-size: var(--font-size-xs); color: var(--color-text-subtle);">admin@college.edu</div>
+              <div id="admin-email" style="font-size: var(--font-size-xs); color: var(--color-text-subtle);"></div>
             </div>
           </div>
         </div>
@@ -336,6 +340,7 @@
         <button class="tab-btn" data-tab="reports">📄 Reports</button>
         <button class="tab-btn" data-tab="analytics">📈 Analytics</button>
         <button class="tab-btn" data-tab="audit">🛡️ Audit Trail</button>
+        <button class="tab-btn" data-tab="college">🏫 College Settings</button>
       </nav>
 
       <!-- ================================================================
@@ -770,6 +775,15 @@
                   <option value="">All Staff</option>
                 </select>
               </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="report-trip-filter" style="font-size:var(--font-size-xs);">Trip Session</label>
+                <select id="report-trip-filter" class="form-input" style="padding:var(--spacing-2) var(--spacing-3); font-size:var(--font-size-xs);">
+                  <option value="">All Trips</option>
+                  <option value="morning">Morning</option>
+                  <option value="evening">Evening</option>
+                  <option value="legacy">Legacy</option>
+                </select>
+              </div>
               <div class="flex items-center gap-2">
                 <button id="report-apply-btn" class="btn btn-primary btn-sm" style="flex:1;">Apply</button>
                 <button id="report-reset-btn" class="btn btn-outline btn-sm">Reset</button>
@@ -1085,6 +1099,62 @@
         </div>
       </section>
 
+      <!-- ================================================================
+           TAB: COLLEGE PROFILE & SETTINGS
+           ================================================================ -->
+      <section id="tab-college" class="tab-section" style="display:none;">
+        <div class="card">
+          <div class="card-header flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h2 class="card-title">College Profile &amp; Settings</h2>
+              <p class="card-subtitle">Manage your institution's contact details and operational timezone.</p>
+            </div>
+            <button type="button" id="refresh-college-btn" class="btn btn-outline btn-sm">↻ Refresh</button>
+          </div>
+
+          <div id="college-settings-alert" style="display:none;" role="alert"></div>
+          <div id="college-settings-loading" style="text-align:center; padding: var(--spacing-6); color: var(--color-text-muted);">
+            Loading college profile…
+          </div>
+
+          <form id="college-settings-form" style="display:none;">
+            <div class="grid grid-cols-2 gap-4">
+              <div class="form-group">
+                <label for="cs-name" class="form-label">College Name *</label>
+                <input type="text" id="cs-name" class="form-control" required>
+              </div>
+              <div class="form-group">
+                <label for="cs-slug" class="form-label">College Identifier (Slug)</label>
+                <input type="text" id="cs-slug" class="form-control" disabled>
+              </div>
+              <div class="form-group">
+                <label for="cs-email" class="form-label">Contact Email</label>
+                <input type="email" id="cs-email" class="form-control" placeholder="transport@college.edu">
+              </div>
+              <div class="form-group">
+                <label for="cs-phone" class="form-label">Contact Phone</label>
+                <input type="text" id="cs-phone" class="form-control" placeholder="+91 98765 43210">
+              </div>
+              <div class="form-group">
+                <label for="cs-timezone" class="form-label">Operational Timezone</label>
+                <input type="text" id="cs-timezone" class="form-control" placeholder="Asia/Kolkata">
+              </div>
+              <div class="form-group">
+                <label for="cs-status" class="form-label">Account Status</label>
+                <input type="text" id="cs-status" class="form-control" disabled>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="cs-address" class="form-label">Campus Address</label>
+              <input type="text" id="cs-address" class="form-control" placeholder="Campus Street, City, State">
+            </div>
+            <div class="flex justify-end" style="margin-top: var(--spacing-4);">
+              <button type="submit" id="cs-save-btn" class="btn btn-primary">Save College Settings</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
     </div><!-- /container -->
   </main>
 
@@ -1252,5 +1322,6 @@
   <script src="js/guards.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/pages/admin-dashboard.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

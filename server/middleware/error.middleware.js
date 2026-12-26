@@ -8,13 +8,15 @@ function errorHandler(err, req, res, next) {
   console.error(`[Error] ${req.method} ${req.originalUrl}:`, err.message || err);
 
   const statusCode = err.status || err.statusCode || 500;
-  
-  // Safe sanitized message
-  let clientMessage = err.message || 'Internal server error occurred.';
 
-  // If Supabase or PostgREST error, mask sensitive database details
-  if (err.code && typeof err.code === 'string' && (err.code.startsWith('23') || err.code.startsWith('42'))) {
+  // Mask internal/database details on 5xx responses or Postgres error codes
+  let clientMessage = 'Internal server error occurred.';
+  if (err.code && typeof err.code === 'string' && (err.code.startsWith('23') || err.code.startsWith('42') || err.code.startsWith('22'))) {
     clientMessage = 'Database operation failed. Please check your data and try again.';
+  } else if (statusCode < 500 && err.message) {
+    clientMessage = err.message;
+  } else if (process.env.NODE_ENV !== 'production' && err.message && statusCode === 500) {
+    clientMessage = 'Internal server error occurred.';
   }
 
   // Prevent leaking internal stack trace in production or general response

@@ -5,6 +5,8 @@
 
 const { supabaseAdmin, isConfigured } = require('../config/supabase');
 const { logAuditEvent } = require('./audit.controller');
+const { isValidUuid, escapePostgrestTerm } = require('../utils/validation');
+const { scopeToCollege, attachCollegeId } = require('../utils/tenant');
 
 // ---------------------------------------------------------------------------
 // GET /api/admin/buses?search=
@@ -18,14 +20,19 @@ async function handleGetBuses(req, res, next) {
 
     const { search } = req.query;
 
-    let query = supabaseAdmin
-      .from('buses')
-      .select('id, bus_number, route_name, seating_capacity, is_active, created_at, updated_at')
-      .order('created_at', { ascending: false });
+    let query = scopeToCollege(
+      supabaseAdmin
+        .from('buses')
+        .select('id, bus_number, route_name, seating_capacity, is_active, created_at, updated_at')
+        .order('created_at', { ascending: false }),
+      req.collegeId
+    );
 
     if (search && search.trim()) {
-      const term = search.trim();
-      query = query.or(`bus_number.ilike.%${term}%,route_name.ilike.%${term}%`);
+      const term = escapePostgrestTerm(search);
+      if (term) {
+        query = query.or(`bus_number.ilike.%${term}%,route_name.ilike.%${term}%`);
+      }
     }
 
     const { data: buses, error: busErr } = await query;
@@ -36,11 +43,15 @@ async function handleGetBuses(req, res, next) {
       throw err;
     }
 
-    // Fetch assigned-student counts per bus in one query
-    const { data: assignments } = await supabaseAdmin
-      .from('students')
-      .select('bus_id')
-      .not('bus_id', 'is', null);
+    // Fetch assigned active student counts per bus in one query
+    const { data: assignments } = await scopeToCollege(
+      supabaseAdmin
+        .from('students')
+        .select('bus_id')
+        .eq('is_active', true)
+        .not('bus_id', 'is', null),
+      req.collegeId
+    );
 
     const countMap = {};
     if (assignments) {
@@ -72,22 +83,31 @@ async function handleGetBusDetails(req, res, next) {
     }
 
     const { id } = req.params;
+    if (!id || !isValidUuid(id)) {
+      return res.status(400).json({ success: false, error: 'A valid Bus ID is required.' });
+    }
 
-    const { data: bus, error: busErr } = await supabaseAdmin
-      .from('buses')
-      .select('id, bus_number, route_name, seating_capacity, is_active, created_at, updated_at')
-      .eq('id', id)
-      .maybeSingle();
+    const { data: bus, error: busErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('buses')
+        .select('id, bus_number, route_name, seating_capacity, is_active, created_at, updated_at')
+        .eq('id', id),
+      req.collegeId
+    ).maybeSingle();
 
     if (busErr || !bus) {
       return res.status(404).json({ success: false, error: 'Bus not found.' });
     }
 
-    const { data: students } = await supabaseAdmin
-      .from('students')
-      .select('id, full_name, roll_number, seat_number, is_active')
-      .eq('bus_id', id)
-      .order('seat_number', { ascending: true, nullsFirst: false });
+    const { data: students } = await scopeToCollege(
+      supabaseAdmin
+        .from('students')
+        .select('id, full_name, roll_number, seat_number, is_active')
+        .eq('bus_id', id)
+        .eq('is_active', true)
+        .order('seat_number', { ascending: true, nullsFirst: false }),
+      req.collegeId
+    );
 
     const studentList = students || [];
 
@@ -130,16 +150,18 @@ async function handleCreateBus(req, res, next) {
     const cleanNumber = String(busNumber).trim().toUpperCase();
     const cleanRoute  = String(routeName).trim();
 
-    // Duplicate check
-    const { data: dup } = await supabaseAdmin
-      .from('buses').select('id').eq('bus_number', cleanNumber).maybeSingle();
+    // Duplicate check (scoped to college)
+    const { data: dup } = await scopeToCollege(
+      supabaseAdmin.from('buses').select('id').eq('bus_number', cleanNumber),
+      req.collegeId
+    ).maybeSingle();
     if (dup) {
       return res.status(409).json({ success: false, error: `Bus number "${cleanNumber}" already exists.` });
     }
 
     const { data: created, error: insertErr } = await supabaseAdmin
       .from('buses')
-      .insert([{ bus_number: cleanNumber, route_name: cleanRoute, seating_capacity: capacity, is_active: true }])
+      .insert([attachCollegeId({ bus_number: cleanNumber, route_name: cleanRoute, seating_capacity: capacity, is_active: true }, req.collegeId)])
       .select('id, bus_number, route_name, seating_capacity, is_active, created_at, updated_at')
       .single();
 
@@ -153,7 +175,8 @@ async function handleCreateBus(req, res, next) {
       action: 'BUS_CREATED',
       entityType: 'bus',
       entityId: created.id,
-      performedBy: req.user?.id,
+      performedBy: req.profile?.id || req.user?.id,
+      performedByName: req.profile?.fullName,
       details: { bus_number: created.bus_number, route_name: created.route_name, seating_capacity: created.seating_capacity }
     });
 
@@ -177,6 +200,9 @@ async function handleUpdateBus(req, res, next) {
     }
 
     const { id }   = req.params;
+    if (!id || !isValidUuid(id)) {
+      return res.status(400).json({ success: false, error: 'A valid Bus ID is required.' });
+    }
     const { busNumber, routeName, seatingCapacity } = req.body;
 
     if (!busNumber || !String(busNumber).trim()) {
@@ -193,24 +219,30 @@ async function handleUpdateBus(req, res, next) {
     const cleanNumber = String(busNumber).trim().toUpperCase();
     const cleanRoute  = String(routeName).trim();
 
-    // Existence check
-    const { data: existing } = await supabaseAdmin
-      .from('buses').select('id, seating_capacity').eq('id', id).maybeSingle();
+    // Existence check (scoped to college)
+    const { data: existing } = await scopeToCollege(
+      supabaseAdmin.from('buses').select('id, seating_capacity').eq('id', id),
+      req.collegeId
+    ).maybeSingle();
     if (!existing) {
       return res.status(404).json({ success: false, error: 'Bus not found.' });
     }
 
-    // Duplicate bus_number check (exclude current)
-    const { data: dup } = await supabaseAdmin
-      .from('buses').select('id').eq('bus_number', cleanNumber).neq('id', id).maybeSingle();
+    // Duplicate bus_number check (exclude current, scoped to college)
+    const { data: dup } = await scopeToCollege(
+      supabaseAdmin.from('buses').select('id').eq('bus_number', cleanNumber).neq('id', id),
+      req.collegeId
+    ).maybeSingle();
     if (dup) {
       return res.status(409).json({ success: false, error: `Bus number "${cleanNumber}" is already in use by another bus.` });
     }
 
-    // Capacity reduction safety: count seated students
+    // Capacity reduction safety: count seated students in this college
     if (capacity < existing.seating_capacity) {
-      const { data: seated } = await supabaseAdmin
-        .from('students').select('id').eq('bus_id', id).not('seat_number', 'is', null);
+      const { data: seated } = await scopeToCollege(
+        supabaseAdmin.from('students').select('id').eq('bus_id', id).not('seat_number', 'is', null),
+        req.collegeId
+      );
       const seatedCount = (seated || []).length;
       if (capacity < seatedCount) {
         return res.status(400).json({
@@ -220,10 +252,13 @@ async function handleUpdateBus(req, res, next) {
       }
     }
 
-    const { data: updated, error: updateErr } = await supabaseAdmin
-      .from('buses')
-      .update({ bus_number: cleanNumber, route_name: cleanRoute, seating_capacity: capacity })
-      .eq('id', id)
+    const { data: updated, error: updateErr } = await scopeToCollege(
+      supabaseAdmin
+        .from('buses')
+        .update({ bus_number: cleanNumber, route_name: cleanRoute, seating_capacity: capacity })
+        .eq('id', id),
+      req.collegeId
+    )
       .select('id, bus_number, route_name, seating_capacity, is_active, created_at, updated_at')
       .single();
 
@@ -237,7 +272,8 @@ async function handleUpdateBus(req, res, next) {
       action: 'BUS_UPDATED',
       entityType: 'bus',
       entityId: updated.id,
-      performedBy: req.user?.id,
+      performedBy: req.profile?.id || req.user?.id,
+      performedByName: req.profile?.fullName,
       details: { bus_number: updated.bus_number, route_name: updated.route_name, seating_capacity: updated.seating_capacity }
     });
 
@@ -262,15 +298,22 @@ async function handleDeleteBus(req, res, next) {
     }
 
     const { id } = req.params;
+    if (!id || !isValidUuid(id)) {
+      return res.status(400).json({ success: false, error: 'A valid Bus ID is required.' });
+    }
 
-    const { data: existing } = await supabaseAdmin
-      .from('buses').select('id, bus_number').eq('id', id).maybeSingle();
+    const { data: existing } = await scopeToCollege(
+      supabaseAdmin.from('buses').select('id, bus_number').eq('id', id),
+      req.collegeId
+    ).maybeSingle();
     if (!existing) {
       return res.status(404).json({ success: false, error: 'Bus not found.' });
     }
 
-    const { data: assigned } = await supabaseAdmin
-      .from('students').select('id').eq('bus_id', id);
+    const { data: assigned } = await scopeToCollege(
+      supabaseAdmin.from('students').select('id').eq('bus_id', id),
+      req.collegeId
+    );
     const assignedCount = (assigned || []).length;
     if (assignedCount > 0) {
       return res.status(400).json({
@@ -279,8 +322,17 @@ async function handleDeleteBus(req, res, next) {
       });
     }
 
-    const { error: deleteErr } = await supabaseAdmin.from('buses').delete().eq('id', id);
+    const { error: deleteErr } = await scopeToCollege(
+      supabaseAdmin.from('buses').delete().eq('id', id),
+      req.collegeId
+    );
     if (deleteErr) {
+      if (deleteErr.code === '23503') {
+        return res.status(409).json({
+          success: false,
+          error: `Cannot delete bus "${existing.bus_number}" because it has historical duty assignments. Mark it inactive instead.`
+        });
+      }
       const err = new Error('Failed to delete bus: ' + deleteErr.message);
       err.status = 500;
       throw err;
@@ -290,7 +342,8 @@ async function handleDeleteBus(req, res, next) {
       action: 'BUS_DELETED',
       entityType: 'bus',
       entityId: id,
-      performedBy: req.user?.id,
+      performedBy: req.profile?.id || req.user?.id,
+      performedByName: req.profile?.fullName,
       details: { bus_number: existing.bus_number }
     });
 

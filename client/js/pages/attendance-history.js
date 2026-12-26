@@ -33,9 +33,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 function setupProfileUI(profile) {
   const staffName = profile.fullName || 'Staff Incharge';
-  document.getElementById('staff-name').textContent = staffName;
-  if (profile.fullName) {
-    document.getElementById('staff-avatar').textContent = profile.fullName.charAt(0).toUpperCase();
+  const staffNameEl = document.getElementById('staff-name');
+  if (staffNameEl) staffNameEl.textContent = staffName;
+  const staffAvatarEl = document.getElementById('staff-avatar');
+  if (staffAvatarEl && profile.fullName) {
+    staffAvatarEl.textContent = profile.fullName.charAt(0).toUpperCase();
   }
 }
 

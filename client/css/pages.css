@@ -469,9 +469,9 @@
   border-color: var(--color-success);
 }
 .btn-att.active-absent {
-  background: var(--color-danger);
+  background: var(--color-error);
   color: #ffffff;
-  border-color: var(--color-danger);
+  border-color: var(--color-error);
 }
 
 @media (max-width: 640px) {

@@ -14,6 +14,9 @@
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/pages.css">
+  <meta name="theme-color" content="#cc112b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
 </head>
 <body>
   <!-- Header Navigation -->
@@ -108,7 +111,7 @@
             <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase;">Present</div>
           </div>
           <div style="text-align: center;">
-            <div style="font-size: var(--font-size-2xl); font-weight: var(--font-weight-black); color: var(--color-danger);" id="sum-absent">0</div>
+            <div style="font-size: var(--font-size-2xl); font-weight: var(--font-weight-black); color: var(--color-error);" id="sum-absent">0</div>
             <div style="font-size: var(--font-size-xs); color: var(--color-text-muted); text-transform: uppercase;">Absent</div>
           </div>
           <div style="text-align: center;">
@@ -178,5 +181,6 @@
   <script src="js/guards.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/pages/bus-attendance.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

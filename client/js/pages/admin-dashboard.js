@@ -12,15 +12,30 @@ document.addEventListener('DOMContentLoaded', async () => {
   const profile = await window.Guards.protectAdminPage();
   if (!profile) return;
 
-  document.getElementById('admin-name').textContent  = profile.fullName || 'Administrator';
-  document.getElementById('admin-email').textContent = profile.email    || 'admin@college.edu';
-  if (profile.fullName) {
-    document.getElementById('admin-avatar').textContent = profile.fullName.charAt(0).toUpperCase();
+  const adminNameEl = document.getElementById('admin-name');
+  if (adminNameEl) adminNameEl.textContent = profile.fullName || 'Administrator';
+
+  const adminEmailEl = document.getElementById('admin-email');
+  if (adminEmailEl) adminEmailEl.textContent = profile.email || '';
+
+  const adminAvatarEl = document.getElementById('admin-avatar');
+  if (adminAvatarEl && profile.fullName) {
+    adminAvatarEl.textContent = profile.fullName.charAt(0).toUpperCase();
   }
 
-  document.getElementById('admin-logout-btn').addEventListener('click', async () => {
-    await window.Auth.logout();
-  });
+  const adminCollegeBadge = document.getElementById('admin-college-badge');
+  if (adminCollegeBadge && profile.collegeName) {
+    adminCollegeBadge.textContent = profile.collegeName;
+    adminCollegeBadge.style.display = 'inline-flex';
+  }
+
+  const logoutBtn = document.getElementById('admin-logout-btn');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      await window.Auth.logout();
+    });
+  }
 
   // ==========================================================================
   // 2. HELPER FUNCTIONS
@@ -185,6 +200,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       case 'reports':    loadReportsInitial(); break;
       case 'analytics':  loadAnalytics(); break;
       case 'audit':      loadAuditLogs(); break;
+      case 'college':    loadCollegeSettings(); break;
     }
   }
 
@@ -1143,6 +1159,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (bSel) bSel.value = '';
       const sSel = document.getElementById('report-staff-filter');
       if (sSel) sSel.value = '';
+      const tSel = document.getElementById('report-trip-filter');
+      if (tSel) tSel.value = '';
       fetchActiveReport();
     });
 
@@ -1211,7 +1229,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       startDate: document.getElementById('report-start-date')?.value || '',
       endDate:   document.getElementById('report-end-date')?.value   || '',
       busId:     document.getElementById('report-bus-filter')?.value || '',
-      staffId:   document.getElementById('report-staff-filter')?.value || ''
+      staffId:   document.getElementById('report-staff-filter')?.value || '',
+      tripType:  document.getElementById('report-trip-filter')?.value || ''
     };
   }
 
@@ -1739,6 +1758,80 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('audit-action-filter')?.addEventListener('change', loadAuditLogs);
   document.getElementById('audit-entity-filter')?.addEventListener('change', loadAuditLogs);
   document.getElementById('refresh-audit-btn')?.addEventListener('click', loadAuditLogs);
+
+  // ==========================================================================
+  // 13B. COLLEGE PROFILE & SETTINGS TAB
+  // ==========================================================================
+  async function loadCollegeSettings() {
+    const loadingEl = document.getElementById('college-settings-loading');
+    const formEl = document.getElementById('college-settings-form');
+    if (!loadingEl || !formEl) return;
+
+    hideInlineAlert('college-settings-alert');
+    loadingEl.style.display = 'block';
+    formEl.style.display = 'none';
+
+    try {
+      const res = await window.Api.getOwnCollege();
+      loadingEl.style.display = 'none';
+
+      if (!res.college) {
+        showInlineAlert(
+          'college-settings-alert',
+          res.message || 'No college profile is linked to this administrator yet.',
+          'warning'
+        );
+        return;
+      }
+
+      const c = res.college;
+      document.getElementById('cs-name').value = c.name || '';
+      document.getElementById('cs-slug').value = c.slug || '';
+      document.getElementById('cs-email').value = c.contact_email || '';
+      document.getElementById('cs-phone').value = c.contact_phone || '';
+      document.getElementById('cs-timezone').value = c.timezone || 'Asia/Kolkata';
+      document.getElementById('cs-status').value = c.status || 'active';
+      document.getElementById('cs-address').value = c.address || '';
+
+      if (adminCollegeBadge && c.name) {
+        adminCollegeBadge.textContent = c.name;
+        adminCollegeBadge.style.display = 'inline-flex';
+      }
+
+      formEl.style.display = 'block';
+    } catch (err) {
+      loadingEl.style.display = 'none';
+      showInlineAlert('college-settings-alert', err.message || 'Failed to load college settings.', 'error');
+    }
+  }
+
+  document.getElementById('refresh-college-btn')?.addEventListener('click', loadCollegeSettings);
+
+  document.getElementById('college-settings-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    hideInlineAlert('college-settings-alert');
+    const saveBtn = document.getElementById('cs-save-btn');
+    window.Ui.setButtonLoading(saveBtn, true, 'Saving…');
+    try {
+      const res = await window.Api.updateOwnCollege({
+        name: document.getElementById('cs-name').value.trim(),
+        contactEmail: document.getElementById('cs-email').value.trim(),
+        contactPhone: document.getElementById('cs-phone').value.trim(),
+        timezone: document.getElementById('cs-timezone').value.trim() || 'Asia/Kolkata',
+        address: document.getElementById('cs-address').value.trim()
+      });
+      if (res.college && adminCollegeBadge) {
+        adminCollegeBadge.textContent = res.college.name;
+        adminCollegeBadge.style.display = 'inline-flex';
+      }
+      window.Ui.showToast('College settings updated successfully.', 'success');
+      showInlineAlert('college-settings-alert', 'College settings saved.', 'success');
+    } catch (err) {
+      showInlineAlert('college-settings-alert', err.message || 'Failed to update college settings.', 'error');
+    } finally {
+      window.Ui.setButtonLoading(saveBtn, false);
+    }
+  });
 
   // ==========================================================================
   // 14. SHARED STATS REFRESH (called after any mutation)
